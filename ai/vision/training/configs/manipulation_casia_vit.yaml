@@ -1,0 +1,41 @@
+# Fine-tune ViT-B/16 on CASIA v2.0 (splicing/copy-move) + CIFAKE (CC BY 4.0) with JPEG augs.
+# Verify non-commercial academic terms for CASIA v2.0 before preparing manifest.jsonl.
+
+task: manipulation
+architecture: torchvision_vit_b_16
+model_id: vit-b16-casia-manipulation
+version: "1.0.0"
+base_model: torchvision/vit_b_16
+pretrained_backbone: true
+
+dataset:
+  manifest_path: datasets/processed/vision_casia_cifake/manifest.jsonl
+  require_disjoint_groups: true
+
+labels:
+  - authentic
+  - manipulated
+
+label_polarity:
+  authentic: authentic
+  manipulated: manipulated
+
+input_size: 224
+batch_size: 16
+eval_batch_size: 32
+epochs: 6
+learning_rate: 5.0e-5
+weight_decay: 0.01
+grad_clip: 1.0
+jpeg_aug_quality_range:
+  - 50
+  - 95
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: auto
+
+license: "Non-commercial research use (CASIA v2.0) + CC BY 4.0 (CIFAKE); BSD-3-Clause torchvision"
+training_datasets:
+  - CASIA v2.0 (Dong et al., IEEE ChinaSIP 2013)
+  - CIFAKE (Bird & Lotfi, 2023, CC BY 4.0)

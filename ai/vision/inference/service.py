@@ -1,0 +1,412 @@
+"""VisionService orchestrating image/video validation, ELA, EXIF, and neural inference."""
+
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from threading import Lock
+
+import numpy as np
+
+from ai.base.registry import ModelRegistry, RegistryError
+from ai.vision.config import VisionConfig
+from ai.vision.inference.decision import (
+    aggregate_vision_result,
+    deepfake_decision,
+    manipulation_decision,
+)
+from ai.vision.models.errors import (
+    VisionIntegrityError,
+    VisionModelCardError,
+    VisionModelUnavailableError,
+)
+from ai.vision.models.face_detector import (
+    FaceDetectorProtocol,
+    load_face_detector_from_registry,
+)
+from ai.vision.models.loader import VisionClassifierProtocol, load_classifier_from_registry
+from ai.vision.preprocessing.face_crop import crop_face_with_margin
+from ai.vision.preprocessing.forensics import compute_ela, inspect_exif
+from ai.vision.preprocessing.image import load_rgb_image
+from ai.vision.preprocessing.validation import VisionValidationError
+from ai.vision.video.extractor import extract_video_keyframes
+from shared.contracts.common import ModelMetadata
+from shared.contracts.enums import ErrorCode, InputType, ModuleStatus
+from shared.contracts.errors import ErrorDetail
+from shared.contracts.vision import (
+    DeepfakePrediction,
+    ELAArtifact,
+    EXIFForensics,
+    ManipulationPrediction,
+    VisionResult,
+)
+from shared.interfaces.vision_service import SampledFrame
+
+
+class VisionService:
+    """Complete Computer Vision forensics service implementing VisionServiceProtocol."""
+
+    def __init__(
+        self,
+        config: VisionConfig | None = None,
+        *,
+        registry: ModelRegistry | None = None,
+        manipulation_classifier: VisionClassifierProtocol | None = None,
+        deepfake_classifier: VisionClassifierProtocol | None = None,
+        face_detector: FaceDetectorProtocol | None = None,
+    ) -> None:
+        self.config = config or VisionConfig()
+        self._explicit_registry = registry
+        self._injected_manip = manipulation_classifier
+        self._injected_deepfake = deepfake_classifier
+        self._injected_face = face_detector
+
+        self._lock = Lock()
+        self._loaded = False
+        self._manip: VisionClassifierProtocol | None = manipulation_classifier
+        self._deepfake: VisionClassifierProtocol | None = deepfake_classifier
+        self._face_detector: FaceDetectorProtocol | None = face_detector
+        self._model_states: dict[str, str] = {}
+        self._load_warnings: list[str] = []
+
+    def reload(self) -> None:
+        """Clear lazy-loaded model cache so the next call reloads from registry."""
+        with self._lock:
+            self._loaded = False
+            self._manip = self._injected_manip
+            self._deepfake = self._injected_deepfake
+            self._face_detector = self._injected_face
+            self._model_states = {}
+            self._load_warnings = []
+
+    def _ensure_loaded(self) -> None:
+        with self._lock:
+            if self._loaded:
+                return
+
+            warnings: list[str] = []
+            states: dict[str, str] = {}
+            try:
+                registry = (
+                    self._explicit_registry
+                    if self._explicit_registry is not None
+                    else ModelRegistry.load(self.config.registry_path)
+                )
+            except RegistryError as exc:
+                warnings.append(f"registry_error:{exc}")
+                registry = ModelRegistry(
+                    schema_version="1.0",
+                    models={},
+                    artifacts_root=self.config.registry_path.parent,
+                )
+
+            self._manip, states[self.config.manipulation_role] = self._resolve_classifier(
+                injected=self._injected_manip,
+                registry=registry,
+                role=self.config.manipulation_role,
+                warnings=warnings,
+            )
+            self._deepfake, states[self.config.deepfake_role] = self._resolve_classifier(
+                injected=self._injected_deepfake,
+                registry=registry,
+                role=self.config.deepfake_role,
+                warnings=warnings,
+            )
+            self._face_detector, states[self.config.face_detector_role] = (
+                self._resolve_face_detector(
+                    injected=self._injected_face,
+                    registry=registry,
+                    warnings=warnings,
+                )
+            )
+
+            self._model_states = states
+            self._load_warnings = warnings
+            self._loaded = True
+
+    def _resolve_classifier(
+        self,
+        *,
+        injected: VisionClassifierProtocol | None,
+        registry: ModelRegistry,
+        role: str,
+        warnings: list[str],
+    ) -> tuple[VisionClassifierProtocol | None, str]:
+        if injected is not None:
+            return injected, "loaded"
+        try:
+            loaded = load_classifier_from_registry(registry, role, self.config)
+        except (
+            VisionModelUnavailableError,
+            VisionModelCardError,
+            VisionIntegrityError,
+            OSError,
+            RuntimeError,
+        ) as exc:
+            warnings.append(f"model_load_error:{role}:{exc}")
+            return None, "error"
+        if loaded is None:
+            return None, "missing"
+        return loaded, "loaded"
+
+    def _resolve_face_detector(
+        self,
+        *,
+        injected: FaceDetectorProtocol | None,
+        registry: ModelRegistry,
+        warnings: list[str],
+    ) -> tuple[FaceDetectorProtocol | None, str]:
+        if injected is not None:
+            return injected, "loaded"
+        try:
+            loaded = load_face_detector_from_registry(registry, self.config)
+        except (
+            VisionModelUnavailableError,
+            VisionIntegrityError,
+            OSError,
+            RuntimeError,
+        ) as exc:
+            warnings.append(f"model_load_error:{self.config.face_detector_role}:{exc}")
+            return None, "error"
+        if loaded is None:
+            return None, "missing"
+        return loaded, "loaded"
+
+    def describe_models(self) -> dict[str, str]:
+        """Return availability status ('loaded', 'missing', or 'error') per vision role."""
+        self._ensure_loaded()
+        return dict(self._model_states)
+
+    def analyze(
+        self,
+        media_path: Path,
+        *,
+        input_type: InputType = InputType.IMAGE,
+        declared_mime_type: str | None = None,
+        shared_frames: Sequence[SampledFrame] | None = None,
+        artifact_output_dir: Path | None = None,
+        artifact_url_prefix: str | None = None,
+    ) -> VisionResult:
+        """Run validation, deterministic forensics, and available manipulation/deepfake models."""
+        started = time.perf_counter()
+        if input_type == InputType.TEXT:
+            return VisionResult(
+                status=ModuleStatus.MISSING_RESULTS,
+                status_reason="Vision forensics is not applicable to text-only submissions.",
+                sampled_frame_count=0,
+                processing_ms=int((time.perf_counter() - started) * 1000),
+            )
+
+        self._ensure_loaded()
+        warnings: list[str] = list(self._load_warnings)
+        resolved_path = Path(media_path)
+        is_video = input_type == InputType.VIDEO
+
+        try:
+            if is_video:
+                if shared_frames is not None:
+                    frames = list(shared_frames)[: self.config.max_video_keyframes]
+                    if len(shared_frames) > self.config.max_video_keyframes:
+                        warnings.append(
+                            f"Truncated shared_frames to {self.config.max_video_keyframes} frames."
+                        )
+                    if not frames:
+                        return VisionResult(
+                            status=ModuleStatus.FAILURE,
+                            status_reason="No shared video frames supplied for evaluation.",
+                            sampled_frame_count=0,
+                            error=ErrorDetail(
+                                code=ErrorCode.VALIDATION_ERROR,
+                                message="Shared video frames list is empty.",
+                                retryable=False,
+                            ),
+                            warnings=warnings,
+                            processing_ms=int((time.perf_counter() - started) * 1000),
+                        )
+                else:
+                    extraction = extract_video_keyframes(
+                        resolved_path,
+                        config=self.config,
+                        declared_mime_type=declared_mime_type,
+                    )
+                    frames = extraction.frames
+                    warnings.extend(extraction.warnings)
+
+                ela_artifact = ELAArtifact(
+                    status=ModuleStatus.MISSING_RESULTS,
+                    summary="Still-image ELA skipped for video submissions.",
+                )
+                exif_artifact = EXIFForensics(
+                    status=ModuleStatus.MISSING_RESULTS,
+                    exif_present=False,
+                    anomaly_notes=["Still-image EXIF inspection skipped for video submissions."],
+                )
+            else:
+                rgb_array = load_rgb_image(
+                    resolved_path,
+                    config=self.config,
+                    declared_mime_type=declared_mime_type,
+                )
+                frames = [
+                    SampledFrame(
+                        frame_index=0,
+                        timestamp_seconds=0.0,
+                        rgb_array=rgb_array,
+                        width=int(rgb_array.shape[1]),
+                        height=int(rgb_array.shape[0]),
+                    )
+                ]
+                stem = resolved_path.stem or "image"
+                ela_artifact = compute_ela(
+                    rgb_array,
+                    quality_factor=self.config.ela_quality_factor,
+                    scale_multiplier=self.config.ela_scale_multiplier,
+                    artifact_output_dir=artifact_output_dir,
+                    artifact_stem=stem,
+                    artifact_url_prefix=artifact_url_prefix,
+                )
+                exif_artifact = inspect_exif(resolved_path)
+        except VisionValidationError as exc:
+            return VisionResult(
+                status=ModuleStatus.FAILURE,
+                status_reason=str(exc),
+                sampled_frame_count=0,
+                error=ErrorDetail(
+                    code=exc.error_code,
+                    message=str(exc),
+                    retryable=False,
+                ),
+                warnings=warnings,
+                processing_ms=int((time.perf_counter() - started) * 1000),
+            )
+        except Exception:
+            return VisionResult(
+                status=ModuleStatus.FAILURE,
+                status_reason="Unexpected failure decoding visual media.",
+                sampled_frame_count=0,
+                error=ErrorDetail(
+                    code=ErrorCode.INTERNAL_ERROR,
+                    message="Unexpected vision media decoding failure.",
+                    retryable=False,
+                ),
+                warnings=warnings,
+                processing_ms=int((time.perf_counter() - started) * 1000),
+            )
+
+        sampled_count = len(frames)
+        active_metas: list[ModelMetadata] = []
+        unavailable_roles: list[str] = []
+
+        # 1. Whole-image / keyframe manipulation detection
+        if self._manip is None:
+            unavailable_roles.append(self.config.manipulation_role)
+            manip_pred = ManipulationPrediction(status=ModuleStatus.UNAVAILABLE_MODEL)
+        else:
+            try:
+                m_start = time.perf_counter()
+                frame_arrays = [frame.rgb_array for frame in frames]
+                manip_probs = self._manip.predict_proba(frame_arrays)
+                m_ms = int((time.perf_counter() - m_start) * 1000)
+                active_metas.append(self._manip.metadata.model_copy(update={"latency_ms": m_ms}))
+                manip_pred = manipulation_decision(
+                    manip_probs,
+                    self._manip.card,
+                    self.config,
+                    is_video=is_video,
+                )
+            except Exception:
+                warnings.append("manipulation_inference_failed")
+                manip_pred = ManipulationPrediction(status=ModuleStatus.FAILURE)
+
+        # 2. Face detection + facial deepfake classification
+        if self._deepfake is None:
+            unavailable_roles.append(self.config.deepfake_role)
+            deepfake_pred = DeepfakePrediction(
+                status=ModuleStatus.UNAVAILABLE_MODEL,
+                faces_detected=0,
+                frames_evaluated=0,
+            )
+        elif self._face_detector is None:
+            unavailable_roles.append(self.config.face_detector_role)
+            warnings.append(
+                f"Face detector '{self.config.face_detector_role}' unavailable; "
+                "deepfake inference skipped."
+            )
+            deepfake_pred = DeepfakePrediction(
+                status=ModuleStatus.UNAVAILABLE_MODEL,
+                faces_detected=0,
+                frames_evaluated=0,
+            )
+        else:
+            try:
+                df_start = time.perf_counter()
+                all_crops: list[np.ndarray] = []
+                frame_crop_slices: list[tuple[SampledFrame, int, int]] = []
+                total_faces = 0
+
+                for frame in frames:
+                    boxes = self._face_detector.detect(frame.rgb_array)
+                    start_idx = len(all_crops)
+                    for box in boxes:
+                        crop = crop_face_with_margin(
+                            frame.rgb_array,
+                            box,
+                            margin=self.config.face_crop_margin,
+                        )
+                        all_crops.append(crop)
+                        total_faces += 1
+                    frame_crop_slices.append((frame, start_idx, len(all_crops)))
+
+                active_metas.append(self._face_detector.metadata)
+
+                if total_faces == 0:
+                    deepfake_pred = DeepfakePrediction(
+                        status=ModuleStatus.MISSING_RESULTS,
+                        faces_detected=0,
+                        frames_evaluated=sampled_count,
+                    )
+                else:
+                    all_face_probs = self._deepfake.predict_proba(all_crops)
+                    df_ms = int((time.perf_counter() - df_start) * 1000)
+                    active_metas.append(
+                        self._deepfake.metadata.model_copy(update={"latency_ms": df_ms})
+                    )
+                    paired = [
+                        (frame, all_face_probs[s_idx:e_idx])
+                        for frame, s_idx, e_idx in frame_crop_slices
+                    ]
+                    deepfake_pred = deepfake_decision(
+                        paired,
+                        total_faces=total_faces,
+                        frames_evaluated=sampled_count,
+                        card=self._deepfake.card,
+                        config=self.config,
+                        is_video=is_video,
+                        artifact_output_dir=artifact_output_dir,
+                        artifact_stem=resolved_path.stem or "frame",
+                        artifact_url_prefix=artifact_url_prefix,
+                    )
+            except Exception:
+                warnings.append("deepfake_inference_failed")
+                deepfake_pred = DeepfakePrediction(
+                    status=ModuleStatus.FAILURE,
+                    faces_detected=0,
+                    frames_evaluated=sampled_count,
+                )
+
+        model_meta = active_metas[0] if active_metas else None
+        sub_models = active_metas[1:] if len(active_metas) > 1 else []
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+
+        return aggregate_vision_result(
+            sampled_frame_count=sampled_count,
+            ela=ela_artifact,
+            exif=exif_artifact,
+            manipulation=manip_pred,
+            deepfake=deepfake_pred,
+            config=self.config,
+            model_meta=model_meta,
+            sub_models=sub_models,
+            warnings=warnings,
+            processing_ms=elapsed_ms,
+            unavailable_roles=unavailable_roles,
+        )

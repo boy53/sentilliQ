@@ -1,0 +1,1275 @@
+"""Central multimodal backend orchestrator connecting Vision, OCR, NLP, Geo, and Fusion."""
+
+import asyncio
+import time
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+from contextlib import AbstractContextManager
+from pathlib import Path
+from typing import TypeVar
+from uuid import UUID, uuid4
+
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.exceptions import (
+    AppError,
+    DatabaseError,
+    InferenceExecutionError,
+    InferenceTimeoutError,
+    InvalidInputTypeError,
+    NotFoundError,
+    TextLengthValidationError,
+    VideoDurationExceededAppError,
+)
+from app.core.logging import get_logger
+from app.db.session import session_scope
+from app.repositories import (
+    AnalysisRepository,
+    ExtractedLocationRepository,
+    ModuleResultRepository,
+    UploadedFileMetadataRepository,
+)
+from app.schemas.analysis import (
+    AnalysisResponse,
+    AnalysisResults,
+    TextAnalysisCreateRequest,
+)
+from app.schemas.errors import ErrorCode, ErrorDetail
+from app.schemas.history import AnalysisHistory, AnalysisHistoryQuery
+from app.services.media_staging import (
+    cleanup_persisted_artifacts,
+    compute_submission_sha256,
+    persist_ela_artifact,
+    sanitize_extension_for_mime,
+    staged_media_workspace,
+    verify_and_inspect_image_bytes,
+    verify_video_magic_bytes,
+)
+from app.services.ocr_nlp_handoff import select_forwardable_ocr_text
+from app.utils.datetime import utc_now
+from app.utils.uploads import (
+    normalize_source_context,
+    reject_null_bytes,
+    sanitize_upload_filename,
+)
+from shared.constants import MAX_TEXT_CHARS, MIN_TEXT_CHARS
+from shared.contracts.enums import (
+    AnalysisStatus,
+    InputType,
+    ModalityName,
+    ModuleStatus,
+    PipelineStage,
+)
+from shared.contracts.geolocation import GeolocationResult
+from shared.contracts.nlp import NLPResult
+from shared.contracts.ocr import OCRResult
+from shared.contracts.vision import VisionResult
+from shared.exceptions import MediaValidationError
+from shared.interfaces import (
+    FusionServiceProtocol,
+    GeolocationServiceProtocol,
+    NLPServiceProtocol,
+    OCRServiceProtocol,
+    VideoFrameSamplerProtocol,
+    VisionServiceProtocol,
+)
+
+_T = TypeVar("_T")
+_PREDICTIVE_STATUSES = frozenset({ModuleStatus.SUCCESS, ModuleStatus.LOW_CONFIDENCE})
+logger = get_logger(__name__)
+
+
+def _make_failure_error(exc: Exception) -> ErrorDetail:
+    if isinstance(exc, FuturesTimeoutError | TimeoutError):
+        return ErrorDetail(
+            code=ErrorCode.INFERENCE_TIMEOUT,
+            message="Module execution exceeded configured timeout.",
+            retryable=True,
+        )
+    return ErrorDetail(
+        code=ErrorCode.INFERENCE_FAILURE,
+        message=(str(exc) or type(exc).__name__)[:500],
+        retryable=True,
+    )
+
+
+def _run_with_timeout(
+    fn: Callable[[], _T],
+    *,
+    timeout_seconds: float,
+    on_failure: Callable[[Exception], _T],
+) -> _T:
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(fn)
+    try:
+        result = future.result(timeout=timeout_seconds)
+    except Exception as exc:
+        executor.shutdown(wait=False, cancel_futures=True)
+        return on_failure(exc)
+    executor.shutdown(wait=True)
+    return result
+
+
+def _await_future(
+    future: Future[_T],
+    *,
+    timeout_seconds: float,
+    on_failure: Callable[[Exception], _T],
+) -> _T:
+    try:
+        return future.result(timeout=timeout_seconds)
+    except Exception as exc:
+        return on_failure(exc)
+
+
+def _fallback_nlp(exc: Exception) -> NLPResult:
+    return NLPResult(
+        status=ModuleStatus.FAILURE,
+        status_reason=f"NLP module failed: {type(exc).__name__}",
+        error=_make_failure_error(exc),
+        alphabetic_token_count=0,
+        verdict=None,
+    )
+
+
+def _fallback_vision(exc: Exception, *, sampled_frames: int = 0) -> VisionResult:
+    return VisionResult(
+        status=ModuleStatus.FAILURE,
+        status_reason=f"Vision module failed: {type(exc).__name__}",
+        error=_make_failure_error(exc),
+        sampled_frame_count=sampled_frames,
+    )
+
+
+def _fallback_ocr(exc: Exception, *, frames_sampled: int = 0) -> OCRResult:
+    return OCRResult(
+        status=ModuleStatus.FAILURE,
+        status_reason=f"OCR module failed: {type(exc).__name__}",
+        error=_make_failure_error(exc),
+        frames_sampled=frames_sampled,
+    )
+
+
+def _fallback_geo(exc: Exception) -> GeolocationResult:
+    return GeolocationResult(
+        status=ModuleStatus.FAILURE,
+        status_reason=f"Geolocation module failed: {type(exc).__name__}",
+        error=_make_failure_error(exc),
+    )
+
+
+def _determine_analysis_status(
+    *,
+    nlp: NLPResult | None,
+    vision: VisionResult | None,
+    ocr: OCRResult | None,
+    geo: GeolocationResult | None,
+    fusion_status: ModuleStatus,
+) -> AnalysisStatus:
+    if fusion_status not in _PREDICTIVE_STATUSES:
+        return AnalysisStatus.PARTIAL
+    executed = [m for m in (nlp, vision, ocr, geo) if m is not None]
+    for mod in executed:
+        if mod.status in {ModuleStatus.FAILURE, ModuleStatus.UNAVAILABLE_MODEL}:
+            return AnalysisStatus.PARTIAL
+    return AnalysisStatus.COMPLETED
+
+
+class AnalysisOrchestrator:
+    """Central service coordinating validation, concurrent AI pipelines, Fusion, and DB."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        nlp_service: NLPServiceProtocol,
+        vision_service: VisionServiceProtocol,
+        ocr_service: OCRServiceProtocol,
+        geolocation_service: GeolocationServiceProtocol,
+        fusion_service: FusionServiceProtocol,
+        video_sampler: VideoFrameSamplerProtocol,
+        session_provider: Callable[[], AbstractContextManager[Session]] | None = None,
+    ) -> None:
+        self._settings = settings
+        self._nlp = nlp_service
+        self._vision = vision_service
+        self._ocr = ocr_service
+        self._geo = geolocation_service
+        self._fusion = fusion_service
+        self._video_sampler = video_sampler
+        self._session_provider = session_provider
+
+    def _open_session(self) -> AbstractContextManager[Session]:
+        if self._session_provider is not None:
+            return self._session_provider()
+        return session_scope(self._settings)
+
+    def _lookup_cached_response(
+        self,
+        *,
+        content_sha256: str,
+        input_type: InputType,
+    ) -> AnalysisResponse | None:
+        with self._open_session() as db:
+            repo = AnalysisRepository(db)
+            hit = repo.find_cached_by_sha256(content_sha256, input_type)
+            if hit is None or not hit.report_payload:
+                return None
+            parsed = AnalysisResponse.model_validate(hit.report_payload)
+            return parsed.model_copy(update={"cached": True})
+
+    def _persist_module_result(
+        self,
+        repo: ModuleResultRepository,
+        *,
+        analysis_id: UUID,
+        module_name: ModalityName,
+        result: NLPResult | VisionResult | OCRResult | GeolocationResult,
+        risk_score: float | None = None,
+    ) -> None:
+        is_predictive = result.status in _PREDICTIVE_STATUSES
+        meta = result.model_meta
+        repo.upsert(
+            analysis_id=analysis_id,
+            module_name=module_name,
+            status=result.status,
+            status_reason=result.status_reason,
+            risk_score=risk_score if is_predictive else None,
+            confidence=result.confidence if is_predictive else None,
+            confidence_level=result.confidence_level if is_predictive else None,
+            model_id=meta.model_id if meta is not None else None,
+            model_version=meta.model_version if meta is not None else None,
+            runtime=meta.runtime if meta is not None else None,
+            processing_ms=result.processing_ms,
+            result_payload=result.model_dump(mode="json"),
+            warnings=list(result.warnings),
+            error_code=result.error.code if result.error is not None else None,
+            error_message=result.error.message if result.error is not None else None,
+        )
+
+    def _mark_failed_safe(
+        self,
+        analysis_id: UUID | None,
+        *,
+        error_code: ErrorCode,
+        message: str,
+        retryable: bool,
+        elapsed_ms: int,
+    ) -> None:
+        if analysis_id is None:
+            return
+        try:
+            err_detail = ErrorDetail(code=error_code, message=message[:1000], retryable=retryable)
+            with self._open_session() as db:
+                AnalysisRepository(db).mark_failed(
+                    analysis_id,
+                    error_code=error_code,
+                    error_message=message,
+                    error_payload=err_detail.model_dump(mode="json"),
+                    processing_ms=elapsed_ms,
+                )
+        except Exception:
+            pass
+
+    def _execute_text_sync(
+        self,
+        request: TextAnalysisCreateRequest,
+        *,
+        tracked_id: list[UUID],
+    ) -> AnalysisResponse:
+        started = time.perf_counter()
+        if request.input_type != InputType.TEXT:
+            raise InvalidInputTypeError(
+                message=f"Expected input_type 'text', received '{request.input_type.value}'."
+            )
+
+        reject_null_bytes(request.text, field_name="text")
+        cleaned_source_context = normalize_source_context(request.source_context)
+        cleaned_text = request.text.strip()
+        if len(cleaned_text) < MIN_TEXT_CHARS:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_SHORT,
+                message=(
+                    f"Submitted text has {len(cleaned_text)} characters; minimum is "
+                    f"{MIN_TEXT_CHARS}."
+                ),
+            )
+        if len(cleaned_text) > MAX_TEXT_CHARS:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_LONG,
+                message=(
+                    f"Submitted text has {len(cleaned_text)} characters; maximum is "
+                    f"{MAX_TEXT_CHARS}."
+                ),
+            )
+
+        content_sha256 = compute_submission_sha256(
+            input_type=InputType.TEXT,
+            text=cleaned_text,
+        )
+        if not request.skip_cache:
+            cached_resp = self._lookup_cached_response(
+                content_sha256=content_sha256,
+                input_type=InputType.TEXT,
+            )
+            if cached_resp is not None:
+                return cached_resp
+
+        analysis_id = uuid4()
+        tracked_id.append(analysis_id)
+        snippet = cleaned_text[:300]
+
+        with self._open_session() as db:
+            repo = AnalysisRepository(db)
+            created_row = repo.create(
+                analysis_id=analysis_id,
+                input_type=InputType.TEXT,
+                input_text=cleaned_text,
+                source_context=cleaned_source_context,
+                title_or_snippet=snippet,
+                content_sha256=content_sha256,
+            )
+            created_at = created_row.created_at
+            repo.update_stage(
+                analysis_id,
+                status=AnalysisStatus.PROCESSING,
+                stage=PipelineStage.PROCESSING_NLP_GEO,
+                progress_percent=30,
+            )
+
+        mod_timeout = self._settings.module_timeout_seconds
+        nlp_res = _run_with_timeout(
+            lambda: self._nlp.analyze(user_text=cleaned_text, ocr_text=None),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_nlp,
+        )
+        passed_entities = nlp_res.entities if nlp_res.sub_models else None
+        geo_res = _run_with_timeout(
+            lambda: self._geo.analyze(
+                entities=passed_entities,
+                user_text=cleaned_text,
+                ocr_text=None,
+                exif_gps=None,
+            ),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_geo,
+        )
+
+        fusion_res = self._fusion.fuse(
+            nlp=nlp_res,
+            vision=None,
+            ocr=None,
+            geolocation=geo_res,
+            cross_modal=None,
+            ocr_text_analyzed_by_nlp=False,
+        )
+        elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
+        completed_at = max(utc_now(), created_at)
+        final_status = _determine_analysis_status(
+            nlp=nlp_res,
+            vision=None,
+            ocr=None,
+            geo=geo_res,
+            fusion_status=fusion_res.status,
+        )
+
+        response = AnalysisResponse(
+            analysis_id=analysis_id,
+            input_type=InputType.TEXT,
+            status=final_status,
+            results=AnalysisResults(nlp=nlp_res, vision=None, ocr=None, geolocation=geo_res),
+            final_result=fusion_res,
+            created_at=created_at,
+            completed_at=completed_at,
+            processing_ms=elapsed_ms,
+            cached=False,
+            content_sha256=content_sha256,
+            error=None,
+        )
+
+        with self._open_session() as db:
+            mod_repo = ModuleResultRepository(db)
+            nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.NLP,
+                result=nlp_res,
+                risk_score=nlp_risk,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.GEOLOCATION,
+                result=geo_res,
+            )
+            ExtractedLocationRepository(db).replace_for_analysis(analysis_id, geo_res.locations)
+            AnalysisRepository(db).mark_completed(
+                analysis_id,
+                status=final_status,
+                overall_risk_score=fusion_res.overall_risk_score,
+                risk_tier=fusion_res.risk_tier,
+                confidence=fusion_res.confidence,
+                confidence_level=fusion_res.confidence_level,
+                fusion_payload=fusion_res.model_dump(mode="json"),
+                report_payload=response.model_dump(mode="json"),
+                processing_ms=elapsed_ms,
+                completed_at=completed_at,
+            )
+
+        return response
+
+    def _execute_image_sync(
+        self,
+        *,
+        file_bytes: bytes,
+        original_filename: str,
+        declared_mime: str,
+        input_type: InputType,
+        text: str | None,
+        source_context: str | None,
+        skip_cache: bool,
+        tracked_id: list[UUID],
+    ) -> AnalysisResponse:
+        started = time.perf_counter()
+        if input_type not in {InputType.IMAGE, InputType.MEME, InputType.SCREENSHOT}:
+            raise InvalidInputTypeError(
+                message=(
+                    f"Image endpoint expects 'image', 'meme', or 'screenshot', "
+                    f"got '{input_type.value}'."
+                )
+            )
+
+        reject_null_bytes(text, field_name="text")
+        cleaned_source_context = normalize_source_context(source_context)
+        safe_filename = sanitize_upload_filename(
+            original_filename,
+            default_stem="image",
+            mime_type=declared_mime,
+        )
+        cleaned_caption = text.strip() if text else None
+        if cleaned_caption == "":
+            cleaned_caption = None
+        if cleaned_caption and len(cleaned_caption) > MAX_TEXT_CHARS:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_LONG,
+                message=(
+                    f"Caption text has {len(cleaned_caption)} characters; maximum is "
+                    f"{MAX_TEXT_CHARS}."
+                ),
+            )
+
+        width, height = verify_and_inspect_image_bytes(
+            file_bytes,
+            declared_mime=declared_mime,
+            max_bytes=self._settings.max_image_upload_bytes,
+        )
+        content_sha256 = compute_submission_sha256(
+            input_type=input_type,
+            text=cleaned_caption,
+            media_bytes=file_bytes,
+        )
+        if not skip_cache:
+            cached_resp = self._lookup_cached_response(
+                content_sha256=content_sha256,
+                input_type=input_type,
+            )
+            if cached_resp is not None:
+                return cached_resp
+
+        analysis_id = uuid4()
+        tracked_id.append(analysis_id)
+        snippet = (cleaned_caption or safe_filename)[:300]
+        media_dir = self._settings.resolve_repo_path(self._settings.media_storage_dir)
+        ext = sanitize_extension_for_mime(declared_mime)
+
+        with self._open_session() as db:
+            repo = AnalysisRepository(db)
+            created_row = repo.create(
+                analysis_id=analysis_id,
+                input_type=input_type,
+                input_text=cleaned_caption,
+                source_context=cleaned_source_context,
+                title_or_snippet=snippet,
+                content_sha256=content_sha256,
+            )
+            created_at = created_row.created_at
+            UploadedFileMetadataRepository(db).create(
+                analysis_id=analysis_id,
+                original_filename=safe_filename[:255],
+                storage_key=f"uploads/{analysis_id}{ext}",
+                mime_type=declared_mime,
+                size_bytes=len(file_bytes),
+                sha256=content_sha256,
+                width=width,
+                height=height,
+            )
+            repo.update_stage(
+                analysis_id,
+                status=AnalysisStatus.PROCESSING,
+                stage=PipelineStage.PROCESSING_CV_OCR,
+                progress_percent=25,
+            )
+
+        mod_timeout = self._settings.module_timeout_seconds
+        ela_storage_key: str | None = None
+
+        with staged_media_workspace(
+            file_bytes,
+            mime_type=declared_mime,
+            file_stem=str(analysis_id),
+        ) as (staged_path, artifact_dir):
+            pool = ThreadPoolExecutor(max_workers=2)
+            vis_future = pool.submit(
+                self._vision.analyze,
+                staged_path,
+                input_type=input_type,
+                declared_mime_type=declared_mime,
+                artifact_output_dir=artifact_dir,
+                artifact_url_prefix=f"/media/ela/{analysis_id}",
+            )
+            ocr_future = pool.submit(
+                self._ocr.extract,
+                staged_path,
+                input_type=input_type,
+                declared_mime_type=declared_mime,
+            )
+            stage_deadline = time.perf_counter() + mod_timeout
+            try:
+                vision_res = _await_future(
+                    vis_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=lambda exc: _fallback_vision(exc, sampled_frames=1),
+                )
+                ocr_res = _await_future(
+                    ocr_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=lambda exc: _fallback_ocr(exc, frames_sampled=1),
+                )
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+            if vision_res.ela is not None and vision_res.ela.artifact_url:
+                temp_ela_candidate = Path(vision_res.ela.artifact_url)
+                if not temp_ela_candidate.is_file():
+                    ela_matches = list(artifact_dir.glob("*_ela.png"))
+                    temp_ela_candidate = ela_matches[0] if ela_matches else temp_ela_candidate
+                ela_storage_key, ela_public_url = persist_ela_artifact(
+                    temp_ela_candidate,
+                    media_storage_dir=media_dir,
+                    analysis_id=analysis_id,
+                )
+                if ela_public_url is not None:
+                    updated_ela = vision_res.ela.model_copy(update={"artifact_url": ela_public_url})
+                    vision_res = vision_res.model_copy(update={"ela": updated_ela})
+
+        with self._open_session() as db:
+            if ela_storage_key is not None:
+                UploadedFileMetadataRepository(db).update_ela_storage_key(
+                    analysis_id,
+                    ela_storage_key,
+                )
+            AnalysisRepository(db).update_stage(
+                analysis_id,
+                status=AnalysisStatus.PROCESSING,
+                stage=PipelineStage.PROCESSING_NLP_GEO,
+                progress_percent=65,
+            )
+
+        forwarded_ocr = select_forwardable_ocr_text(ocr_res)
+        nlp_res = _run_with_timeout(
+            lambda: self._nlp.analyze(user_text=cleaned_caption, ocr_text=forwarded_ocr),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_nlp,
+        )
+        ocr_in_nlp = bool(forwarded_ocr and nlp_res.status in _PREDICTIVE_STATUSES)
+        exif_gps = vision_res.exif.gps if (vision_res.exif and vision_res.exif.gps) else None
+        passed_entities = nlp_res.entities if nlp_res.sub_models else None
+        geo_res = _run_with_timeout(
+            lambda: self._geo.analyze(
+                entities=passed_entities,
+                user_text=cleaned_caption,
+                ocr_text=forwarded_ocr,
+                exif_gps=exif_gps,
+            ),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_geo,
+        )
+
+        fusion_res = self._fusion.fuse(
+            nlp=nlp_res,
+            vision=vision_res,
+            ocr=ocr_res,
+            geolocation=geo_res,
+            cross_modal=None,
+            ocr_text_analyzed_by_nlp=ocr_in_nlp,
+        )
+        elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
+        completed_at = max(utc_now(), created_at)
+        final_status = _determine_analysis_status(
+            nlp=nlp_res,
+            vision=vision_res,
+            ocr=ocr_res,
+            geo=geo_res,
+            fusion_status=fusion_res.status,
+        )
+
+        response = AnalysisResponse(
+            analysis_id=analysis_id,
+            input_type=input_type,
+            status=final_status,
+            results=AnalysisResults(
+                nlp=nlp_res,
+                vision=vision_res,
+                ocr=ocr_res,
+                geolocation=geo_res,
+            ),
+            final_result=fusion_res,
+            created_at=created_at,
+            completed_at=completed_at,
+            processing_ms=elapsed_ms,
+            cached=False,
+            content_sha256=content_sha256,
+            error=None,
+        )
+
+        with self._open_session() as db:
+            mod_repo = ModuleResultRepository(db)
+            nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.VISION,
+                result=vision_res,
+                risk_score=vision_res.visual_risk_score,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.OCR,
+                result=ocr_res,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.NLP,
+                result=nlp_res,
+                risk_score=nlp_risk,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.GEOLOCATION,
+                result=geo_res,
+            )
+            ExtractedLocationRepository(db).replace_for_analysis(analysis_id, geo_res.locations)
+            AnalysisRepository(db).mark_completed(
+                analysis_id,
+                status=final_status,
+                overall_risk_score=fusion_res.overall_risk_score,
+                risk_tier=fusion_res.risk_tier,
+                confidence=fusion_res.confidence,
+                confidence_level=fusion_res.confidence_level,
+                fusion_payload=fusion_res.model_dump(mode="json"),
+                report_payload=response.model_dump(mode="json"),
+                processing_ms=elapsed_ms,
+                completed_at=completed_at,
+            )
+
+        return response
+
+    def _map_video_sampling_error(self, exc: MediaValidationError) -> AppError:
+        code = getattr(exc, "error_code", ErrorCode.VALIDATION_ERROR)
+        if code == ErrorCode.VIDEO_DURATION_EXCEEDED:
+            return VideoDurationExceededAppError(message=str(exc))
+        if code == ErrorCode.PAYLOAD_TOO_LARGE:
+            return AppError(
+                error_code=ErrorCode.PAYLOAD_TOO_LARGE,
+                status_code=413,
+                message=str(exc),
+                retryable=False,
+            )
+        if code == ErrorCode.UNSUPPORTED_MEDIA_TYPE:
+            return AppError(
+                error_code=ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+                status_code=415,
+                message=str(exc),
+                retryable=False,
+            )
+        if code == ErrorCode.MEDIA_SIGNATURE_MISMATCH:
+            return AppError(
+                error_code=ErrorCode.MEDIA_SIGNATURE_MISMATCH,
+                status_code=422,
+                message=str(exc),
+                retryable=False,
+            )
+        return AppError(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message=str(exc) or "Invalid or corrupt video file.",
+            retryable=False,
+        )
+
+    def _execute_video_sync(
+        self,
+        *,
+        file_bytes: bytes,
+        original_filename: str,
+        declared_mime: str,
+        text: str | None,
+        source_context: str | None,
+        skip_cache: bool,
+        tracked_id: list[UUID],
+    ) -> AnalysisResponse:
+        started = time.perf_counter()
+        reject_null_bytes(text, field_name="text")
+        cleaned_source_context = normalize_source_context(source_context)
+        safe_filename = sanitize_upload_filename(
+            original_filename,
+            default_stem="video",
+            mime_type=declared_mime,
+        )
+        cleaned_caption = text.strip() if text else None
+        if cleaned_caption == "":
+            cleaned_caption = None
+        if cleaned_caption and len(cleaned_caption) > MAX_TEXT_CHARS:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_LONG,
+                message=(
+                    f"Caption text has {len(cleaned_caption)} characters; maximum is "
+                    f"{MAX_TEXT_CHARS}."
+                ),
+            )
+
+        verify_video_magic_bytes(
+            file_bytes,
+            declared_mime=declared_mime,
+            max_bytes=self._settings.max_video_upload_bytes,
+        )
+        content_sha256 = compute_submission_sha256(
+            input_type=InputType.VIDEO,
+            text=cleaned_caption,
+            media_bytes=file_bytes,
+        )
+        if not skip_cache:
+            cached_resp = self._lookup_cached_response(
+                content_sha256=content_sha256,
+                input_type=InputType.VIDEO,
+            )
+            if cached_resp is not None:
+                return cached_resp
+
+        analysis_id = uuid4()
+        mod_timeout = self._settings.module_timeout_seconds
+        ext = sanitize_extension_for_mime(declared_mime)
+
+        with staged_media_workspace(
+            file_bytes,
+            mime_type=declared_mime,
+            file_stem=str(analysis_id),
+        ) as (staged_path, artifact_dir):
+            try:
+                bundle = self._video_sampler.sample(
+                    staged_path,
+                    declared_mime_type=declared_mime,
+                    max_duration_seconds=float(self._settings.max_video_duration_seconds),
+                )
+            except MediaValidationError as exc:
+                raise self._map_video_sampling_error(exc) from exc
+
+            tracked_id.append(analysis_id)
+            snippet = (cleaned_caption or safe_filename)[:300]
+
+            with self._open_session() as db:
+                repo = AnalysisRepository(db)
+                created_row = repo.create(
+                    analysis_id=analysis_id,
+                    input_type=InputType.VIDEO,
+                    input_text=cleaned_caption,
+                    source_context=cleaned_source_context,
+                    title_or_snippet=snippet,
+                    content_sha256=content_sha256,
+                )
+                created_at = created_row.created_at
+                UploadedFileMetadataRepository(db).create(
+                    analysis_id=analysis_id,
+                    original_filename=safe_filename[:255],
+                    storage_key=f"uploads/{analysis_id}{ext}",
+                    mime_type=declared_mime,
+                    size_bytes=len(file_bytes),
+                    sha256=content_sha256,
+                    width=bundle.width,
+                    height=bundle.height,
+                    duration_seconds=bundle.duration_seconds,
+                )
+                repo.update_stage(
+                    analysis_id,
+                    status=AnalysisStatus.PROCESSING,
+                    stage=PipelineStage.PROCESSING_CV_OCR,
+                    progress_percent=30,
+                )
+
+            frame_count = len(bundle.frames)
+            pool = ThreadPoolExecutor(max_workers=2)
+            vis_future = pool.submit(
+                self._vision.analyze,
+                staged_path,
+                input_type=InputType.VIDEO,
+                declared_mime_type=declared_mime,
+                shared_frames=bundle.frames,
+                artifact_output_dir=artifact_dir,
+            )
+            ocr_future = pool.submit(
+                self._ocr.extract,
+                staged_path,
+                input_type=InputType.VIDEO,
+                declared_mime_type=declared_mime,
+                shared_frames=bundle.frames,
+            )
+            stage_deadline = time.perf_counter() + mod_timeout
+            try:
+                vision_res = _await_future(
+                    vis_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=lambda exc: _fallback_vision(exc, sampled_frames=frame_count),
+                )
+                ocr_res = _await_future(
+                    ocr_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=lambda exc: _fallback_ocr(exc, frames_sampled=frame_count),
+                )
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        with self._open_session() as db:
+            AnalysisRepository(db).update_stage(
+                analysis_id,
+                status=AnalysisStatus.PROCESSING,
+                stage=PipelineStage.PROCESSING_NLP_GEO,
+                progress_percent=65,
+            )
+
+        forwarded_ocr = select_forwardable_ocr_text(ocr_res)
+        nlp_res = _run_with_timeout(
+            lambda: self._nlp.analyze(user_text=cleaned_caption, ocr_text=forwarded_ocr),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_nlp,
+        )
+        ocr_in_nlp = bool(forwarded_ocr and nlp_res.status in _PREDICTIVE_STATUSES)
+        passed_entities = nlp_res.entities if nlp_res.sub_models else None
+        geo_res = _run_with_timeout(
+            lambda: self._geo.analyze(
+                entities=passed_entities,
+                user_text=cleaned_caption,
+                ocr_text=forwarded_ocr,
+                exif_gps=None,
+            ),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_geo,
+        )
+
+        fusion_res = self._fusion.fuse(
+            nlp=nlp_res,
+            vision=vision_res,
+            ocr=ocr_res,
+            geolocation=geo_res,
+            cross_modal=None,
+            ocr_text_analyzed_by_nlp=ocr_in_nlp,
+        )
+        elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
+        completed_at = max(utc_now(), created_at)
+        final_status = _determine_analysis_status(
+            nlp=nlp_res,
+            vision=vision_res,
+            ocr=ocr_res,
+            geo=geo_res,
+            fusion_status=fusion_res.status,
+        )
+
+        response = AnalysisResponse(
+            analysis_id=analysis_id,
+            input_type=InputType.VIDEO,
+            status=final_status,
+            results=AnalysisResults(
+                nlp=nlp_res,
+                vision=vision_res,
+                ocr=ocr_res,
+                geolocation=geo_res,
+            ),
+            final_result=fusion_res,
+            created_at=created_at,
+            completed_at=completed_at,
+            processing_ms=elapsed_ms,
+            cached=False,
+            content_sha256=content_sha256,
+            error=None,
+        )
+
+        with self._open_session() as db:
+            mod_repo = ModuleResultRepository(db)
+            nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.VISION,
+                result=vision_res,
+                risk_score=vision_res.visual_risk_score,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.OCR,
+                result=ocr_res,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.NLP,
+                result=nlp_res,
+                risk_score=nlp_risk,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.GEOLOCATION,
+                result=geo_res,
+            )
+            ExtractedLocationRepository(db).replace_for_analysis(analysis_id, geo_res.locations)
+            AnalysisRepository(db).mark_completed(
+                analysis_id,
+                status=final_status,
+                overall_risk_score=fusion_res.overall_risk_score,
+                risk_tier=fusion_res.risk_tier,
+                confidence=fusion_res.confidence,
+                confidence_level=fusion_res.confidence_level,
+                fusion_payload=fusion_res.model_dump(mode="json"),
+                report_payload=response.model_dump(mode="json"),
+                processing_ms=elapsed_ms,
+                completed_at=completed_at,
+            )
+
+        return response
+
+    async def analyze_text(self, request: TextAnalysisCreateRequest) -> AnalysisResponse:
+        """Execute text workflow off the event loop with configured request timeout."""
+        tracked_id: list[UUID] = []
+        started = time.perf_counter()
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._execute_text_sync,
+                    request,
+                    tracked_id=tracked_id,
+                ),
+                timeout=self._settings.text_analysis_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_TIMEOUT,
+                message="Text analysis exceeded configured timeout.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceTimeoutError(
+                message="Text analysis exceeded configured timeout.",
+                analysis_id=aid,
+            ) from exc
+        except AppError:
+            raise
+        except SQLAlchemyError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.DATABASE_ERROR,
+                message="Database operation failed.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            logger.warning(
+                "Database error during text analysis.",
+                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+        except Exception:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            logger.exception(
+                "Unexpected error during text analysis.",
+                extra={"analysis_id": str(aid) if aid else None},
+            )
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_FAILURE,
+                message="Text analysis failed due to an unexpected runtime error.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceExecutionError(
+                message="Text analysis failed due to an unexpected runtime error.",
+                analysis_id=aid,
+            ) from None
+
+    async def analyze_image(
+        self,
+        *,
+        file_bytes: bytes,
+        original_filename: str,
+        declared_mime: str,
+        input_type: InputType = InputType.IMAGE,
+        text: str | None = None,
+        source_context: str | None = None,
+        skip_cache: bool = False,
+    ) -> AnalysisResponse:
+        """Execute image workflow off the event loop with configured request timeout."""
+        tracked_id: list[UUID] = []
+        started = time.perf_counter()
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._execute_image_sync,
+                    file_bytes=file_bytes,
+                    original_filename=original_filename,
+                    declared_mime=declared_mime,
+                    input_type=input_type,
+                    text=text,
+                    source_context=source_context,
+                    skip_cache=skip_cache,
+                    tracked_id=tracked_id,
+                ),
+                timeout=self._settings.image_analysis_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_TIMEOUT,
+                message="Image analysis exceeded configured timeout.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceTimeoutError(
+                message="Image analysis exceeded configured timeout.",
+                analysis_id=aid,
+            ) from exc
+        except AppError:
+            raise
+        except SQLAlchemyError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.DATABASE_ERROR,
+                message="Database operation failed.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            logger.warning(
+                "Database error during image analysis.",
+                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+        except Exception:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            logger.exception(
+                "Unexpected error during image analysis.",
+                extra={"analysis_id": str(aid) if aid else None},
+            )
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_FAILURE,
+                message="Image analysis failed due to an unexpected runtime error.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceExecutionError(
+                message="Image analysis failed due to an unexpected runtime error.",
+                analysis_id=aid,
+            ) from None
+
+    async def analyze_video(
+        self,
+        *,
+        file_bytes: bytes,
+        original_filename: str,
+        declared_mime: str,
+        text: str | None = None,
+        source_context: str | None = None,
+        skip_cache: bool = False,
+    ) -> AnalysisResponse:
+        """Execute video workflow off the event loop with configured request timeout."""
+        tracked_id: list[UUID] = []
+        started = time.perf_counter()
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._execute_video_sync,
+                    file_bytes=file_bytes,
+                    original_filename=original_filename,
+                    declared_mime=declared_mime,
+                    text=text,
+                    source_context=source_context,
+                    skip_cache=skip_cache,
+                    tracked_id=tracked_id,
+                ),
+                timeout=self._settings.video_analysis_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_TIMEOUT,
+                message="Video analysis exceeded configured timeout.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceTimeoutError(
+                message="Video analysis exceeded configured timeout.",
+                analysis_id=aid,
+            ) from exc
+        except AppError:
+            raise
+        except SQLAlchemyError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.DATABASE_ERROR,
+                message="Database operation failed.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            logger.warning(
+                "Database error during video analysis.",
+                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+        except Exception:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            logger.exception(
+                "Unexpected error during video analysis.",
+                extra={"analysis_id": str(aid) if aid else None},
+            )
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_FAILURE,
+                message="Video analysis failed due to an unexpected runtime error.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceExecutionError(
+                message="Video analysis failed due to an unexpected runtime error.",
+                analysis_id=aid,
+            ) from None
+
+    def _list_analyses_sync(self, query: AnalysisHistoryQuery) -> AnalysisHistory:
+        reject_null_bytes(query.search, field_name="search")
+        with self._open_session() as db:
+            return AnalysisRepository(db).get_history_page(query)
+
+    async def list_analyses(self, query: AnalysisHistoryQuery) -> AnalysisHistory:
+        """Query paginated analysis history off the event loop."""
+        try:
+            return await asyncio.to_thread(self._list_analyses_sync, query)
+        except SQLAlchemyError as exc:
+            logger.warning(
+                "Database error listing analyses.",
+                extra={"error_type": type(exc).__name__},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
+    def _get_analysis_sync(self, analysis_id: UUID) -> AnalysisResponse:
+        with self._open_session() as db:
+            record = AnalysisRepository(db).get_by_id(analysis_id, include_relations=True)
+            if record is None:
+                raise NotFoundError(
+                    message=f"Analysis '{analysis_id}' was not found.",
+                    analysis_id=analysis_id,
+                )
+            if record.report_payload:
+                return AnalysisResponse.model_validate(record.report_payload)
+
+            err_obj: ErrorDetail | None = None
+            if record.error_payload:
+                err_obj = ErrorDetail.model_validate(record.error_payload)
+            elif record.status == AnalysisStatus.FAILED:
+                err_obj = ErrorDetail(
+                    code=record.error_code or ErrorCode.INTERNAL_ERROR,
+                    message=record.error_message or "Analysis failed.",
+                    retryable=True,
+                )
+
+            return AnalysisResponse(
+                analysis_id=record.id,
+                input_type=record.input_type,
+                status=record.status,
+                results=AnalysisResults(),
+                final_result=None,
+                created_at=record.created_at,
+                completed_at=record.completed_at,
+                processing_ms=record.processing_ms,
+                cached=record.cached,
+                content_sha256=record.content_sha256,
+                error=err_obj,
+            )
+
+    async def get_analysis(self, analysis_id: UUID) -> AnalysisResponse:
+        """Fetch an AnalysisResponse by ID or raise NotFoundError."""
+        try:
+            return await asyncio.to_thread(self._get_analysis_sync, analysis_id)
+        except SQLAlchemyError as exc:
+            logger.warning(
+                "Database error fetching analysis.",
+                extra={"error_type": type(exc).__name__, "analysis_id": str(analysis_id)},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
+    def _delete_analysis_sync(self, analysis_id: UUID) -> None:
+        with self._open_session() as db:
+            deleted = AnalysisRepository(db).delete_by_id(analysis_id)
+            if not deleted:
+                raise NotFoundError(
+                    message=f"Analysis '{analysis_id}' was not found.",
+                    analysis_id=analysis_id,
+                )
+        media_dir = self._settings.resolve_repo_path(self._settings.media_storage_dir)
+        cleanup_persisted_artifacts(media_storage_dir=media_dir, analysis_id=analysis_id)
+
+    async def delete_analysis(self, analysis_id: UUID) -> None:
+        """Delete a persisted analysis record and derivative artifacts."""
+        try:
+            await asyncio.to_thread(self._delete_analysis_sync, analysis_id)
+        except SQLAlchemyError as exc:
+            logger.warning(
+                "Database error deleting analysis.",
+                extra={"error_type": type(exc).__name__, "analysis_id": str(analysis_id)},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc

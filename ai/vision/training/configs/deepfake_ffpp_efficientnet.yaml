@@ -1,0 +1,41 @@
+# Fine-tune EfficientNet-B0 on FaceForensics++ (c23 compressed) face crops.
+# Access terms: Submit official TUM FaceForensics++ agreement before downloading (non-commercial).
+# Splits MUST be disjoint by video_id / group_id to prevent frame-level identity leakage.
+
+task: deepfake
+architecture: torchvision_efficientnet_b0
+model_id: efficientnet-b0-ffpp-deepfake
+version: "1.0.0"
+base_model: torchvision/efficientnet_b0
+pretrained_backbone: true
+
+dataset:
+  manifest_path: datasets/processed/vision_ffpp/manifest.jsonl
+  require_disjoint_groups: true
+
+labels:
+  - authentic
+  - deepfake
+
+label_polarity:
+  authentic: authentic
+  deepfake: deepfake
+
+input_size: 224
+batch_size: 16
+eval_batch_size: 32
+epochs: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+grad_clip: 1.0
+jpeg_aug_quality_range:
+  - 50
+  - 95
+seed: 42
+class_weighting: true
+early_stopping_patience: 3
+device: auto
+
+license: "Non-commercial research use (FaceForensics++ ToS); BSD-3-Clause torchvision backbone"
+training_datasets:
+  - FaceForensics++ c23 (Rossler et al., ICCV 2019)

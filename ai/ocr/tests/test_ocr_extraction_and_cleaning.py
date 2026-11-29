@@ -1,0 +1,153 @@
+"""Tests for OCR cleaning, UI-chrome removal, video deduplication, and CER/WER."""
+
+import json
+
+import pytest
+
+from ai.ocr.config import OCRConfig
+from ai.ocr.engines.base import RawTextBox
+from ai.ocr.evaluation.metrics import character_error_rate, word_error_rate
+from ai.ocr.extraction.assembler import FrameOCRDetections, assemble_ocr_result
+from ai.ocr.extraction.cleaner import (
+    count_alphabetic_tokens,
+    is_ui_chrome_region,
+    strip_inline_ui_chrome,
+)
+from ai.ocr.extraction.deduplicator import deduplicate_across_frames, sort_regions_reading_order
+from shared.contracts.common import ModelMetadata
+from shared.contracts.enums import InputType, ModelRuntime, ModuleStatus
+from shared.contracts.ocr import BoundingBox, OCRResult, OCRTextRegion
+
+
+def test_ui_chrome_detection_and_inline_stripping_preserve_claims() -> None:
+    """Social/device chrome is stripped without deleting claim numbers or dates."""
+    status_bbox = BoundingBox(x_min=12.0, y_min=8.0, x_max=60.0, y_max=28.0)
+    body_bbox = BoundingBox(x_min=16.0, y_min=140.0, x_max=280.0, y_max=190.0)
+
+    assert (
+        is_ui_chrome_region(
+            "10:42 PM",
+            bbox=status_bbox,
+            image_width=320,
+            image_height=640,
+            input_type=InputType.SCREENSHOT,
+        )
+        is True
+    )
+    assert (
+        is_ui_chrome_region(
+            "98%",
+            bbox=status_bbox,
+            image_width=320,
+            image_height=640,
+            input_type=InputType.SCREENSHOT,
+        )
+        is True
+    )
+    assert (
+        is_ui_chrome_region(
+            "Inflation rose 98% since Nov 27",
+            bbox=body_bbox,
+            image_width=320,
+            image_height=640,
+            input_type=InputType.SCREENSHOT,
+        )
+        is False
+    )
+    assert (
+        is_ui_chrome_region(
+            "14.2K Likes",
+            bbox=body_bbox,
+            image_width=320,
+            image_height=640,
+            input_type=InputType.SCREENSHOT,
+        )
+        is True
+    )
+
+    cleaned, stripped = strip_inline_ui_chrome("10:42 PM BREAKING: Curfew declared in Geneva")
+    assert cleaned == "BREAKING: Curfew declared in Geneva"
+    assert stripped == 1
+    assert count_alphabetic_tokens(cleaned) == 5
+
+
+def test_reading_order_and_cross_frame_fuzzy_deduplication() -> None:
+    """Regions sort left-to-right within visual lines; near-duplicate frames merge."""
+    r2 = OCRTextRegion(
+        text="Geneva",
+        confidence=0.92,
+        bbox=BoundingBox(x_min=120.0, y_min=20.0, x_max=200.0, y_max=45.0),
+    )
+    r1 = OCRTextRegion(
+        text="Curfew in",
+        confidence=0.91,
+        bbox=BoundingBox(x_min=10.0, y_min=22.0, x_max=110.0, y_max=47.0),
+    )
+    r3 = OCRTextRegion(
+        text="Starts tonight",
+        confidence=0.90,
+        bbox=BoundingBox(x_min=10.0, y_min=80.0, x_max=180.0, y_max=105.0),
+    )
+    ordered = sort_regions_reading_order([r3, r2, r1])
+    assert [region.text for region in ordered] == ["Curfew in", "Geneva", "Starts tonight"]
+
+    lines, dedup_count = deduplicate_across_frames(
+        [
+            (0, "BREAKING: Curfew declared downtown", 0.84),
+            (1, "BREAKING: Curfew declared downtwon", 0.78),
+            (2, "BREAKING: Curfew declared downtown!", 0.94),
+            (3, "New mayor press briefing", 0.90),
+        ],
+        similarity_threshold=0.85,
+    )
+    assert dedup_count == 2
+    assert len(lines) == 2
+    assert lines[0] == "BREAKING: Curfew declared downtown!"
+
+
+def test_assemble_ocr_result_preserves_raw_text_and_validates_json_contract() -> None:
+    """Assembly preserves raw text, confidence threshold filtering, and JSON serialization."""
+    meta = ModelMetadata(
+        model_id="easyocr-en",
+        model_version="1.7.2",
+        runtime=ModelRuntime.EASYOCR,
+        is_baseline=True,
+        latency_ms=42,
+    )
+    frame = FrameOCRDetections(
+        frame_index=0,
+        timestamp_seconds=0.0,
+        width=400,
+        height=400,
+        scale_x=2.0,
+        scale_y=2.0,
+        boxes=[
+            RawTextBox("10:42 PM", 0.96, 10.0, 10.0, 140.0, 40.0),
+            RawTextBox("Curfew declared in Geneva.", 0.91, 20.0, 180.0, 500.0, 230.0),
+            RawTextBox("Blur noise token", 0.45, 20.0, 300.0, 300.0, 340.0),
+        ],
+    )
+    result = assemble_ocr_result(
+        [frame],
+        input_type=InputType.SCREENSHOT,
+        config=OCRConfig(),
+        model_meta=meta,
+        frames_sampled=1,
+        processing_ms=55,
+    )
+    assert result.status == ModuleStatus.SUCCESS
+    assert result.confidence == pytest.approx(0.91)
+    assert result.cleaned_text == "Curfew declared in Geneva."
+    assert "Blur noise token" in result.raw_text
+    assert result.ui_chrome_stripped_count == 1
+
+    round_tripped = OCRResult.model_validate_json(json.dumps(result.model_dump(mode="json")))
+    assert round_tripped.cleaned_text == result.cleaned_text
+
+
+def test_cer_and_wer_evaluation_metrics() -> None:
+    """CER and WER return 0.0 on exact matches and exact edit ratios on mismatches."""
+    assert character_error_rate("Geneva curfew", "Geneva curfew") == 0.0
+    assert word_error_rate("Geneva curfew", "Geneva curfew") == 0.0
+    assert character_error_rate("abcd", "abce") == pytest.approx(0.25)
+    assert word_error_rate("curfew in geneva", "curfew at geneva") == pytest.approx(0.3333)

@@ -1,0 +1,44 @@
+# Template config for 3-class ideological media bias (left / center / right).
+# Verify the license of your chosen 3-way bias corpus before downloading into datasets/raw/media_bias/.
+
+task: media_bias
+model_id: bert-base-cased-media-bias-3way
+version: "1.0.0"
+base_model: bert-base-cased
+
+dataset:
+  loader: generic
+  label_scheme: BIAS_3WAY
+  train_path: datasets/raw/media_bias/train.jsonl
+  valid_path: datasets/raw/media_bias/valid.jsonl
+  test_path: datasets/raw/media_bias/test.jsonl
+  text_field: text
+  label_field: label
+  source_dataset: media_bias_3way
+
+labels:
+  - left
+  - center
+  - right
+
+label_slant:
+  left: left
+  center: center
+  right: right
+
+max_length: 256
+batch_size: 16
+eval_batch_size: 32
+epochs: 4
+learning_rate: 2.0e-5
+weight_decay: 0.01
+warmup_ratio: 0.06
+grad_clip: 1.0
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: auto
+
+license: "Unverified — confirm dataset license before use; Apache-2.0 base (bert-base-cased)"
+training_datasets:
+  - User-supplied 3-way media bias corpus

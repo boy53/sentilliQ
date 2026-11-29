@@ -1,0 +1,593 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
+import { AppRoutes } from "../src/App";
+import { AppProviders } from "../src/app/providers";
+import * as analysisService from "../src/services/analysisService";
+import * as healthService from "../src/services/healthService";
+import {
+  DEFAULT_AI_DISCLAIMER,
+  SCHEMA_VERSION,
+  type AnalysisResponse,
+} from "../src/types";
+
+function buildSampleResponse(
+  overrides?: Partial<AnalysisResponse>,
+): AnalysisResponse {
+  return {
+    schema_version: SCHEMA_VERSION,
+    analysis_id: "4e9b6f18-88c1-4a77-8a11-1c9d4e7f2a01",
+    input_type: "image",
+    status: "partial",
+    results: {
+      nlp: {
+        schema_version: SCHEMA_VERSION,
+        status: "success",
+        status_reason: null,
+        confidence: 0.82,
+        confidence_level: "high",
+        model_meta: {
+          model_id: "deberta-v3-small-credibility",
+          model_version: "1.0.0",
+          runtime: "pytorch",
+          weights_sha256: null,
+          calibrated: true,
+          is_baseline: false,
+          latency_ms: 95,
+        },
+        sub_models: [],
+        warnings: [],
+        error: null,
+        processing_ms: 110,
+        alphabetic_token_count: 24,
+        verdict: "potentially_fake",
+        predicted_label: "misleading",
+        label_probabilities: { misleading: 0.74, reliable: 0.26 },
+        credibility: {
+          risk_score: 0.74,
+          risk_tier: "high",
+          confidence: 0.82,
+        },
+        bias: {
+          slant: "right",
+          probabilities: { left: 0.1, center: 0.25, right: 0.65 },
+          loaded_language_score: 0.58,
+          confidence: 0.78,
+        },
+        sensationalism_score: 0.61,
+        evidence_spans: [
+          {
+            text: "unconfirmed viral report",
+            start_char: 0,
+            end_char: 24,
+            impact_score: 0.7,
+            signal_type: "sensationalism",
+            source: "user_text",
+          },
+        ],
+        entities: [],
+      },
+      vision: {
+        schema_version: SCHEMA_VERSION,
+        status: "unavailable_model",
+        status_reason: "Vision manipulation checkpoint not installed.",
+        confidence: null,
+        confidence_level: null,
+        model_meta: null,
+        sub_models: [],
+        warnings: [],
+        error: null,
+        processing_ms: 4,
+        sampled_frame_count: 1,
+        visual_risk_score: null,
+        ela: null,
+        exif: null,
+        manipulation: null,
+        deepfake: null,
+      },
+      ocr: {
+        schema_version: SCHEMA_VERSION,
+        status: "success",
+        status_reason: null,
+        confidence: 0.77,
+        confidence_level: "medium",
+        model_meta: {
+          model_id: "easyocr-en-baseline",
+          model_version: "1.7.0",
+          runtime: "easyocr",
+          weights_sha256: null,
+          calibrated: false,
+          is_baseline: true,
+          latency_ms: 48,
+        },
+        sub_models: [],
+        warnings: [],
+        error: null,
+        processing_ms: 52,
+        raw_text: "BREAKING IN GENEVA",
+        cleaned_text: "BREAKING IN GENEVA",
+        alphabetic_token_count: 3,
+        regions: [],
+        frames_sampled: 1,
+        deduplicated_line_count: 1,
+        ui_chrome_stripped_count: 0,
+      },
+      geolocation: {
+        schema_version: SCHEMA_VERSION,
+        status: "success",
+        status_reason: null,
+        confidence: 0.88,
+        confidence_level: "high",
+        model_meta: null,
+        sub_models: [],
+        warnings: [],
+        error: null,
+        processing_ms: 35,
+        locations: [
+          {
+            surface_form: "Geneva",
+            resolved_name: "Geneva, Switzerland",
+            entity_type: "GPE",
+            provenance: "ocr_text",
+            latitude: 46.2044,
+            longitude: 6.1432,
+            country_code: "CH",
+            admin_level: "city",
+            provider: "nominatim",
+            confidence: 0.88,
+            context_snippet: null,
+            ambiguity_note: null,
+          },
+        ],
+        unresolved_mentions: [],
+        exif_gps_present: true,
+        coordinate_conflict_detected: true,
+        conflict_summary:
+          "Photo EXIF GPS differs from Geneva mentioned in OCR text.",
+      },
+    },
+    final_result: {
+      schema_version: SCHEMA_VERSION,
+      status: "success",
+      status_reason: null,
+      confidence: 0.82,
+      confidence_level: "high",
+      model_meta: null,
+      sub_models: [],
+      warnings: [],
+      error: null,
+      processing_ms: 4,
+      overall_risk_score: 0.74,
+      risk_tier: "high",
+      assessment_label: "suspicious_indicators",
+      summary: "Computed from active NLP signals; Vision checkpoint unloaded.",
+      disclaimer: DEFAULT_AI_DISCLAIMER,
+      cross_modal: null,
+      contributions: [
+        {
+          modality: "nlp",
+          module_status: "success",
+          included_in_score: true,
+          raw_risk_score: 0.74,
+          base_weight: 0.5,
+          normalized_weight: 1.0,
+          rationale: "Primary text credibility signal.",
+        },
+        {
+          modality: "vision",
+          module_status: "unavailable_model",
+          included_in_score: false,
+          raw_risk_score: null,
+          base_weight: 0.35,
+          normalized_weight: 0.0,
+          rationale: "Excluded without penalty.",
+        },
+      ],
+      evaluated_modalities: ["nlp"],
+      unavailable_modalities: ["vision"],
+      key_findings: ["High linguistic risk indicators detected."],
+    },
+    created_at: "2026-11-28T10:00:00Z",
+    completed_at: "2026-11-28T10:00:01Z",
+    processing_ms: 210,
+    cached: false,
+    content_sha256: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+describe("Application workflows and pages", () => {
+  beforeEach(() => {
+    vi.spyOn(healthService, "fetchHealthStatus").mockResolvedValue({
+      status: "ok",
+      service: "multimodal-misinfo-api",
+      version: "0.1.0",
+      environment: "development",
+    });
+    vi.spyOn(healthService, "fetchReadinessStatus").mockResolvedValue({
+      status: "ready",
+      checks: {
+        database: "connected",
+        database_latency_ms: 3.1,
+        model_registry: "loaded",
+      },
+      models_registered: 1,
+      timestamp: "2026-11-28T12:00:00Z",
+    });
+    vi.spyOn(analysisService, "listAnalyses").mockResolvedValue({
+      schema_version: SCHEMA_VERSION,
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 10,
+      total_pages: 0,
+      has_next: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("validates minimum length and submits valid text on Text Analysis page", async () => {
+    const analyzeTextSpy = vi
+      .spyOn(analysisService, "analyzeText")
+      .mockResolvedValue(
+        buildSampleResponse({
+          input_type: "text",
+          results: {
+            ...buildSampleResponse().results,
+            vision: null,
+            ocr: null,
+          },
+        }),
+      );
+
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/analyze/text"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const textarea = screen.getByLabelText("Claim or article text");
+    fireEvent.change(textarea, { target: { value: "Too short text" } });
+    expect(screen.getByText(/14 \/ 10,000 characters/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+    expect(
+      screen.getByText(/Enter at least 50 non-whitespace characters/i),
+    ).toBeInTheDocument();
+    expect(analyzeTextSpy).not.toHaveBeenCalled();
+
+    const longText =
+      "Unverified viral message claiming major grid shutdown across Geneva and Zurich centers tomorrow morning.";
+    fireEvent.change(textarea, { target: { value: longText } });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+
+    await waitFor(() => {
+      expect(analyzeTextSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ text: longText }),
+        expect.any(AbortSignal),
+      );
+      expect(
+        screen.getByRole("link", { name: /Open full results report/i }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("validates image upload, tracks upload progress, and submits Image Analysis", async () => {
+    const analyzeImageSpy = vi
+      .spyOn(analysisService, "analyzeImage")
+      .mockImplementation(async (params) => {
+        params.onUploadProgress?.(65);
+        return buildSampleResponse();
+      });
+
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/analyze/image"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const fileInput = screen.getByLabelText("Upload image file");
+
+    const invalidFile = new File(["hello"], "notes.txt", {
+      type: "text/plain",
+    });
+    fireEvent.change(fileInput, { target: { files: [invalidFile] } });
+    expect(screen.getByText(/Unsupported image format/i)).toBeInTheDocument();
+
+    const validImage = new File(["binary-png"], "screenshot.png", {
+      type: "image/png",
+    });
+    fireEvent.change(fileInput, { target: { files: [validImage] } });
+
+    expect(
+      screen.getByAltText("Preview of screenshot.png"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("screenshot.png")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze image/i }));
+
+    await waitFor(() => {
+      expect(analyzeImageSpy).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByRole("link", { name: /Open full results report/i }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("validates video upload, displays file metadata, and renders results inline", async () => {
+    const analyzeVideoSpy = vi
+      .spyOn(analysisService, "analyzeVideo")
+      .mockResolvedValue(buildSampleResponse({ input_type: "video" }));
+
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/analyze/video"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const fileInput = screen.getByLabelText("Upload video file");
+    const validVideo = new File(["mp4-bytes"], "clip.mp4", {
+      type: "video/mp4",
+    });
+    fireEvent.change(fileInput, { target: { files: [validVideo] } });
+
+    expect(screen.getByText("File information")).toBeInTheDocument();
+    expect(screen.getByText("clip.mp4")).toBeInTheDocument();
+    expect(screen.getByText("Ready to analyze")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze video/i }));
+
+    await waitFor(() => {
+      expect(analyzeVideoSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Suspicious")).toBeInTheDocument();
+      expect(screen.getByText("26.0%")).toBeInTheDocument();
+    });
+  });
+
+  it("renders full Analysis Results distinguishing trained models, baselines, and unloaded models", async () => {
+    vi.spyOn(analysisService, "getAnalysis").mockResolvedValue(
+      buildSampleResponse(),
+    );
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/results/4e9b6f18-88c1-4a77-8a11-1c9d4e7f2a01"]}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Credibility score")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("Suspicious")).toBeInTheDocument();
+    expect(screen.getByText("26.0%")).toBeInTheDocument();
+    expect(screen.getByText("Trained model")).toBeInTheDocument();
+    expect(screen.getAllByText("Model not loaded").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Baseline heuristic").length).toBeGreaterThan(0);
+    expect(screen.getByText("BREAKING IN GENEVA")).toBeInTheDocument();
+    expect(screen.getByText("Geneva, Switzerland")).toBeInTheDocument();
+    expect(screen.getByText("Location conflict")).toBeInTheDocument();
+    expect(screen.getByText("Notes and limitations")).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/probabilistic linguistic and forensic indicators/i)
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("supports deleting persisted items on History and displays About Project", async () => {
+    const historyId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const listSpy = vi
+      .spyOn(analysisService, "listAnalyses")
+      .mockResolvedValue({
+        schema_version: SCHEMA_VERSION,
+        items: [
+          {
+            analysis_id: historyId,
+            input_type: "text",
+            status: "completed",
+            risk_tier: "low",
+            overall_risk_score: 0.2,
+            confidence: 0.85,
+            title_or_snippet: "Sample article excerpt from history",
+            location_count: 1,
+            created_at: "2026-11-28T10:00:00Z",
+            completed_at: "2026-11-28T10:00:01Z",
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 12,
+        total_pages: 1,
+        has_next: false,
+      });
+    const deleteSpy = vi
+      .spyOn(analysisService, "deleteAnalysis")
+      .mockResolvedValue(undefined);
+
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/history"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Sample article excerpt from history"),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Delete analysis ${historyId}` }),
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Confirm delete/i }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(historyId);
+      expect(listSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: /About/i }));
+    expect(screen.getByText("Pipeline modules")).toBeInTheDocument();
+    expect(screen.getByText("Known limitations")).toBeInTheDocument();
+  });
+
+  it("displays all required report fields and explicitly marks unavailable models without inventing scores", async () => {
+    const unavailResponse = buildSampleResponse({
+      analysis_id: "99999999-8888-4777-8666-555555555555",
+      input_type: "image",
+      status: "partial",
+      results: {
+        nlp: {
+          schema_version: SCHEMA_VERSION,
+          status: "unavailable_model",
+          status_reason: "NLP weights not installed.",
+          confidence: null,
+          confidence_level: null,
+          model_meta: null,
+          sub_models: [],
+          warnings: [],
+          error: null,
+          processing_ms: 1,
+          alphabetic_token_count: 20,
+          verdict: null,
+          predicted_label: null,
+          label_probabilities: {},
+          credibility: null,
+          bias: null,
+          sensationalism_score: null,
+          evidence_spans: [],
+          entities: [],
+        },
+        vision: {
+          schema_version: SCHEMA_VERSION,
+          status: "unavailable_model",
+          status_reason: "Vision weights not installed.",
+          confidence: null,
+          confidence_level: null,
+          model_meta: null,
+          sub_models: [],
+          warnings: [],
+          error: null,
+          processing_ms: 2,
+          sampled_frame_count: 1,
+          visual_risk_score: null,
+          ela: null,
+          exif: null,
+          manipulation: null,
+          deepfake: null,
+        },
+        ocr: {
+          schema_version: SCHEMA_VERSION,
+          status: "unavailable_model",
+          status_reason: "EasyOCR disabled.",
+          confidence: null,
+          confidence_level: null,
+          model_meta: null,
+          sub_models: [],
+          warnings: [],
+          error: null,
+          processing_ms: 0,
+          raw_text: "",
+          cleaned_text: "",
+          alphabetic_token_count: 0,
+          regions: [],
+          frames_sampled: 1,
+          deduplicated_line_count: 0,
+          ui_chrome_stripped_count: 0,
+        },
+        geolocation: {
+          schema_version: SCHEMA_VERSION,
+          status: "missing_results",
+          status_reason: "No location mentions found.",
+          confidence: null,
+          confidence_level: null,
+          model_meta: null,
+          sub_models: [],
+          warnings: [],
+          error: null,
+          processing_ms: 1,
+          locations: [],
+          unresolved_mentions: [],
+          exif_gps_present: false,
+          coordinate_conflict_detected: false,
+          conflict_summary: null,
+        },
+      },
+      final_result: {
+        schema_version: SCHEMA_VERSION,
+        status: "unavailable_model",
+        status_reason: "Zero predictive modalities produced a score.",
+        confidence: null,
+        confidence_level: null,
+        model_meta: null,
+        sub_models: [],
+        warnings: [],
+        error: null,
+        processing_ms: 1,
+        overall_risk_score: null,
+        risk_tier: "inconclusive",
+        assessment_label: "insufficient_evidence",
+        summary: "No predictive modules evaluated this image.",
+        disclaimer: DEFAULT_AI_DISCLAIMER,
+        cross_modal: null,
+        contributions: [],
+        evaluated_modalities: [],
+        unavailable_modalities: ["nlp", "vision", "ocr", "geolocation"],
+        key_findings: [],
+      },
+    });
+
+    vi.spyOn(analysisService, "getAnalysis").mockResolvedValue(unavailResponse);
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/results/99999999-8888-4777-8666-555555555555"]}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("99999999-8888-4777-8666-555555555555"),
+      ).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("Analysis ID")).toBeInTheDocument();
+    expect(screen.getByText("Submission type")).toBeInTheDocument();
+    expect(screen.getByText("Processing status")).toBeInTheDocument();
+    expect(screen.getByText("Analysis timestamp")).toBeInTheDocument();
+    expect(screen.getByText("Overall assessment")).toBeInTheDocument();
+    expect(screen.getByText("Insufficient evidence")).toBeInTheDocument();
+    expect(screen.getByText("Model confidence values")).toBeInTheDocument();
+    expect(screen.getByText("NLP classification")).toBeInTheDocument();
+    expect(screen.getByText("Vision classification")).toBeInTheDocument();
+    expect(screen.getByText("OCR extracted text")).toBeInTheDocument();
+    expect(
+      screen.getByText("Extracted geographical entities"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/NLP model not loaded/i)).toBeInTheDocument();
+    expect(screen.getByText(/Vision model not loaded/i)).toBeInTheDocument();
+    expect(screen.getByText(/OCR not available/i)).toBeInTheDocument();
+    expect(screen.getByText("Limitations")).toBeInTheDocument();
+  });
+});

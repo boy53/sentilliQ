@@ -1,0 +1,123 @@
+"""FastAPI application factory and ASGI entry point."""
+
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from app.api.v1.media import router as media_router  # noqa: E402
+from app.api.v1.router import api_router  # noqa: E402
+from app.core.config import Settings  # noqa: E402
+from app.core.exceptions import register_exception_handlers  # noqa: E402
+from app.core.logging import configure_logging, get_logger  # noqa: E402
+from app.db.session import dispose_engine  # noqa: E402
+from app.dependencies import get_settings  # noqa: E402
+from app.middleware import RequestIDMiddleware, UploadSizeLimitMiddleware  # noqa: E402
+
+OPENAPI_TAGS: list[dict[str, str]] = [
+    {
+        "name": "analyses",
+        "description": "Multimodal text, image, and short-video verification & history APIs.",
+    },
+    {
+        "name": "health",
+        "description": "Service health, process liveness, and dependency readiness probes.",
+    },
+    {
+        "name": "root",
+        "description": "Service discovery metadata and OpenAPI documentation links.",
+    },
+]
+
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """Configure structured logging on startup without requiring AI models or DB."""
+    active_settings: Settings = getattr(application.state, "settings", get_settings())
+    configure_logging(
+        level=active_settings.log_level,
+        log_format=active_settings.log_format,
+        service=active_settings.app_name,
+        environment=active_settings.app_env,
+    )
+    logger.info(
+        "Backend application starting",
+        extra={
+            "app_version": active_settings.app_version,
+            "api_v1_prefix": active_settings.api_v1_prefix,
+            "openapi_enabled": active_settings.openapi_enabled,
+        },
+    )
+    yield
+    dispose_engine()
+    logger.info("Backend application shutting down")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Construct and configure the FastAPI application."""
+    active_settings = settings if settings is not None else get_settings()
+
+    application = FastAPI(
+        title=active_settings.app_name,
+        description=active_settings.app_description,
+        version=active_settings.app_version,
+        debug=active_settings.debug,
+        openapi_tags=OPENAPI_TAGS,
+        openapi_url=active_settings.openapi_url if active_settings.openapi_enabled else None,
+        docs_url=active_settings.docs_url if active_settings.openapi_enabled else None,
+        redoc_url=active_settings.redoc_url if active_settings.openapi_enabled else None,
+        lifespan=lifespan,
+    )
+
+    application.state.settings = active_settings
+    if settings is not None:
+        application.dependency_overrides[get_settings] = lambda: active_settings
+
+    register_exception_handlers(application, active_settings)
+
+    # Register inner-to-outer so RequestIDMiddleware wraps CORS and UploadSizeLimitMiddleware.
+    application.add_middleware(
+        UploadSizeLimitMiddleware,
+        max_body_bytes=active_settings.max_request_body_bytes,
+        request_id_header=active_settings.request_id_header,
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=active_settings.cors_origins,
+        allow_credentials=active_settings.cors_allow_credentials,
+        allow_methods=active_settings.cors_allow_methods,
+        allow_headers=active_settings.cors_allow_headers,
+        expose_headers=active_settings.cors_expose_headers,
+    )
+    application.add_middleware(
+        RequestIDMiddleware,
+        header_name=active_settings.request_id_header,
+    )
+
+    application.include_router(api_router, prefix=active_settings.api_v1_prefix)
+    application.include_router(media_router, prefix="/media", include_in_schema=False)
+
+    @application.get("/", tags=["root"])
+    def root() -> dict[str, str | None]:
+        return {
+            "service": active_settings.app_name,
+            "version": active_settings.app_version,
+            "docs_url": active_settings.docs_url if active_settings.openapi_enabled else None,
+            "health_url": f"{active_settings.api_v1_prefix}/health",
+            "live_url": f"{active_settings.api_v1_prefix}/health/live",
+            "ready_url": f"{active_settings.api_v1_prefix}/health/ready",
+        }
+
+    return application
+
+
+app = create_app()

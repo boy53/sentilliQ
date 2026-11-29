@@ -1,0 +1,47 @@
+{
+  "model_id": "tinybert-4l-liar-binary",
+  "version": "1.0.0",
+  "task": "credibility",
+  "base_model": "huawei-noah/TinyBERT_General_4L_312D",
+  "device": "cpu",
+  "seed": 42,
+  "started_at": "2026-11-28T18:48:17.011925+00:00",
+  "finished_at": "2026-11-28T19:11:39.882121+00:00",
+  "torch_version": "2.15.0+cpu",
+  "transformers_version": "5.24.1",
+  "split_sizes": {
+    "train": 8136,
+    "valid": 1031,
+    "test": 1013
+  },
+  "train_label_distribution": {
+    "fake": 4489,
+    "reliable": 3647
+  },
+  "leakage_counts": {
+    "train_duplicates_removed": 10,
+    "valid_leakage_removed": 5,
+    "test_leakage_removed": 3
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 0.670502,
+      "valid_accuracy": 0.641125,
+      "valid_macro_f1": 0.631456
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.63406,
+      "valid_accuracy": 0.654704,
+      "valid_macro_f1": 0.63612
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.602136,
+      "valid_accuracy": 0.645005,
+      "valid_macro_f1": 0.64114
+    }
+  ],
+  "best_valid_macro_f1": 0.64114
+}

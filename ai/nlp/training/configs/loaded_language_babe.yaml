@@ -1,0 +1,39 @@
+# Template config for fine-tuning a sentence-level loaded-language detector on BABE (CC BY-NC 4.0).
+# Prepare datasets/raw/babe/babe.csv (or .jsonl) with 'text' and 'label' columns before running.
+
+task: loaded_language
+model_id: deberta-v3-small-babe-loaded-language
+version: "1.0.0"
+base_model: microsoft/deberta-v3-small
+
+dataset:
+  loader: generic
+  label_scheme: BABE_BINARY
+  train_path: datasets/raw/babe/babe.csv
+  text_field: text
+  label_field: label
+  source_dataset: babe
+  hash_split_seed: 42
+
+labels:
+  - non_biased
+  - biased
+
+biased_label: biased
+
+max_length: 128
+batch_size: 16
+eval_batch_size: 32
+epochs: 4
+learning_rate: 2.0e-5
+weight_decay: 0.01
+warmup_ratio: 0.06
+grad_clip: 1.0
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: auto
+
+license: "CC BY-NC 4.0 (BABE dataset); MIT base (DeBERTa-v3-small)"
+training_datasets:
+  - BABE (Spinde et al., EMNLP 2021)

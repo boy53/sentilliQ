@@ -1,0 +1,100 @@
+"""Unit tests for LIAR, FakeNewsNet, generic loaders, deduplication, and splits."""
+
+from pathlib import Path
+
+from ai.nlp.datasets.fakenewsnet import load_fakenewsnet_dir
+from ai.nlp.datasets.generic import load_generic_file
+from ai.nlp.datasets.label_schemes import FAKENEWSNET_BINARY, LIAR_BINARY, LIAR_SIXWAY
+from ai.nlp.datasets.liar import load_liar_split
+from ai.nlp.datasets.schema import TextExample
+from ai.nlp.datasets.splits import hash_split, remove_cross_split_duplicates
+
+
+def _liar_row(row_id: str, label: str, statement: str) -> str:
+    cols = [
+        row_id,
+        label,
+        statement,
+        "economy",
+        "Speaker",
+        "Senator",
+        "NY",
+        "independent",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "Press briefing",
+    ]
+    return "\t".join(cols)
+
+
+def test_liar_loader_maps_labels_drops_half_true_and_skips_malformed(tmp_path: Path) -> None:
+    """LIAR loader drops half-true under LIAR_BINARY, skips bad rows, and preserves 6-way."""
+    tsv = tmp_path / "train.tsv"
+    tsv.write_text(
+        "\n".join(
+            [
+                _liar_row("1", "pants-fire", "Completely fabricated budget claim."),
+                _liar_row("2", "half-true", "Partially accurate tax claim."),
+                _liar_row("3", "true", "Confirmed statistical report."),
+                "bad\trow\tonly_three_cols",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    binary_examples, binary_report = load_liar_split(tsv, LIAR_BINARY, "train")
+    assert [ex.label for ex in binary_examples] == ["fake", "reliable"]
+    assert binary_report.skipped_malformed == 1
+    assert binary_report.dropped_by_scheme == 1
+    assert binary_report.kept == 2
+
+    six_examples, six_report = load_liar_split(tsv, LIAR_SIXWAY, "train")
+    assert [ex.label for ex in six_examples] == ["pants-fire", "half-true", "true"]
+    assert six_report.kept == 3
+
+
+def test_fakenewsnet_generic_dedupe_and_hash_split(tmp_path: Path) -> None:
+    """FakeNewsNet/generic loaders, cross-split leakage removal, and hash_split work cleanly."""
+    fnn_dir = tmp_path / "fnn"
+    fnn_dir.mkdir()
+    (fnn_dir / "politifact_fake.csv").write_text(
+        "id,news_url,title,tweet_ids\n1,http://x,Fake headline example,\n",
+        encoding="utf-8",
+    )
+    (fnn_dir / "gossipcop_real.csv").write_text(
+        "id,url,title,tweet_ids\n2,http://y,Verified entertainment headline,\n",
+        encoding="utf-8",
+    )
+
+    splits, report = load_fakenewsnet_dir(fnn_dir, FAKENEWSNET_BINARY, seed=42)
+    assert report.kept == 2
+    assert hash_split("key-1", seed=42) == hash_split("key-1", seed=42)
+
+    jsonl_file = tmp_path / "babe.jsonl"
+    jsonl_file.write_text(
+        '{"id": "1", "text": "Loaded phrasing claim here.", "label": "1"}\n'
+        '{"id": "2", "text": "Neutral phrasing statement.", "label": "0"}\n',
+        encoding="utf-8",
+    )
+    gen_examples, gen_report = load_generic_file(jsonl_file)
+    assert gen_report.kept == 2
+    assert [ex.label for ex in gen_examples] == ["1", "0"]
+
+    train = [TextExample("Repeated claim text.", "fake", "liar", "1", "train")]
+    valid = [
+        TextExample("Repeated   CLAIM text.", "fake", "liar", "2", "valid"),
+        TextExample("Unique validation text.", "reliable", "liar", "3", "valid"),
+    ]
+    test = [
+        TextExample("Unique validation text.", "reliable", "liar", "4", "test"),
+        TextExample("Unique test text.", "fake", "liar", "5", "test"),
+    ]
+    c_train, c_valid, c_test, counts = remove_cross_split_duplicates(train, valid, test)
+    assert len(c_train) == 1
+    assert [e.example_id for e in c_valid] == ["3"]
+    assert [e.example_id for e in c_test] == ["5"]
+    assert counts["valid_leakage_removed"] == 1
+    assert counts["test_leakage_removed"] == 1

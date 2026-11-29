@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg-canvas: 248 250 252;
+    --bg-surface: 255 255 255;
+    --bg-elevated: 241 245 249;
+    --border-subtle: 226 232 240;
+    --text-primary: 15 23 42;
+    --text-secondary: 51 65 85;
+    --text-muted: 100 116 139;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg-canvas: 2 6 23;
+    --bg-surface: 15 23 42;
+    --bg-elevated: 30 41 59;
+    --border-subtle: 30 41 59;
+    --text-primary: 248 250 252;
+    --text-secondary: 203 213 225;
+    --text-muted: 148 163 184;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    background-color: rgb(var(--bg-canvas));
+    color: rgb(var(--text-primary));
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(99 102 241);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .leaflet-pane-contained .leaflet-container {
+    z-index: 0;
+  }
+}

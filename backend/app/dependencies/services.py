@@ -1,0 +1,177 @@
+"""Repository, lazy AI singleton, and orchestrator dependency providers."""
+
+from threading import Lock
+from typing import Annotated
+
+from fastapi import Depends
+
+from app.dependencies.settings import SettingsDep
+from app.repositories import HealthRepository, HealthRepositoryProtocol
+from app.services import AnalysisOrchestrator, HealthService
+from shared.interfaces import (
+    FusionServiceProtocol,
+    GeolocationServiceProtocol,
+    NLPServiceProtocol,
+    OCRServiceProtocol,
+    VideoFrameSamplerProtocol,
+    VisionServiceProtocol,
+)
+
+_service_lock = Lock()
+_cached_nlp: tuple[str, NLPServiceProtocol] | None = None
+_cached_vision: tuple[str, VisionServiceProtocol] | None = None
+_cached_ocr: tuple[str, OCRServiceProtocol] | None = None
+_cached_geo: tuple[tuple[str, str, float, bool], GeolocationServiceProtocol] | None = None
+_cached_fusion: FusionServiceProtocol | None = None
+_cached_sampler: VideoFrameSamplerProtocol | None = None
+
+
+def get_health_repository(settings: SettingsDep) -> HealthRepositoryProtocol:
+    """Construct a HealthRepository bound to runtime settings."""
+    return HealthRepository(settings=settings)
+
+
+HealthRepositoryDep = Annotated[HealthRepositoryProtocol, Depends(get_health_repository)]
+
+
+def get_health_service(
+    settings: SettingsDep,
+    health_repository: HealthRepositoryDep,
+) -> HealthService:
+    """Construct a HealthService instance for health/readiness routes."""
+    return HealthService(settings=settings, health_repository=health_repository)
+
+
+HealthServiceDep = Annotated[HealthService, Depends(get_health_service)]
+
+
+def get_nlp_service(settings: SettingsDep) -> NLPServiceProtocol:
+    """Lazily initialize and cache the real NLPService without boot-time ML imports."""
+    global _cached_nlp
+    reg_path = settings.resolve_repo_path(settings.model_registry_path)
+    key = str(reg_path)
+    with _service_lock:
+        if _cached_nlp is not None and _cached_nlp[0] == key:
+            return _cached_nlp[1]
+        from ai.nlp.config import NLPConfig
+        from ai.nlp.inference.service import NLPService
+
+        instance = NLPService(NLPConfig(registry_path=reg_path))
+        _cached_nlp = (key, instance)
+        return instance
+
+
+def get_vision_service(settings: SettingsDep) -> VisionServiceProtocol:
+    """Lazily initialize and cache the real VisionService without boot-time ML imports."""
+    global _cached_vision
+    reg_path = settings.resolve_repo_path(settings.model_registry_path)
+    key = str(reg_path)
+    with _service_lock:
+        if _cached_vision is not None and _cached_vision[0] == key:
+            return _cached_vision[1]
+        from ai.vision.config import VisionConfig
+        from ai.vision.inference.service import VisionService
+
+        instance = VisionService(VisionConfig(registry_path=reg_path))
+        _cached_vision = (key, instance)
+        return instance
+
+
+def get_ocr_service(settings: SettingsDep) -> OCRServiceProtocol:
+    """Lazily initialize and cache the real OCRService without boot-time ML imports."""
+    global _cached_ocr
+    reg_path = settings.resolve_repo_path(settings.model_registry_path)
+    key = str(reg_path)
+    with _service_lock:
+        if _cached_ocr is not None and _cached_ocr[0] == key:
+            return _cached_ocr[1]
+        from ai.ocr.config import OCRConfig
+        from ai.ocr.inference.service import OCRService
+
+        instance = OCRService(OCRConfig(registry_path=reg_path))
+        _cached_ocr = (key, instance)
+        return instance
+
+
+def get_geolocation_service(settings: SettingsDep) -> GeolocationServiceProtocol:
+    """Lazily initialize GeolocationService using env-configured Nominatim policy."""
+    global _cached_geo
+    reg_path = settings.resolve_repo_path(settings.model_registry_path)
+    delay = max(1.0, float(settings.geocoder_rate_limit_seconds))
+    key = (str(reg_path), settings.geocoder_user_agent, delay, settings.geocoder_allow_live)
+    with _service_lock:
+        if _cached_geo is not None and _cached_geo[0] == key:
+            return _cached_geo[1]
+        from ai.geolocation.config import GeolocationConfig
+        from ai.geolocation.inference.service import GeolocationService
+
+        instance = GeolocationService(
+            GeolocationConfig(
+                registry_path=reg_path,
+                user_agent=settings.geocoder_user_agent,
+                min_delay_seconds=delay,
+                allow_live_nominatim=settings.geocoder_allow_live,
+            )
+        )
+        _cached_geo = (key, instance)
+        return instance
+
+
+def get_fusion_service() -> FusionServiceProtocol:
+    """Lazily construct the stateless configurable FusionService."""
+    global _cached_fusion
+    with _service_lock:
+        if _cached_fusion is None:
+            from ai.fusion.inference.service import FusionService
+
+            _cached_fusion = FusionService()
+        return _cached_fusion
+
+
+def get_video_frame_sampler() -> VideoFrameSamplerProtocol:
+    """Lazily construct OpenCVVideoFrameSampler without importing cv2 at startup."""
+    global _cached_sampler
+    with _service_lock:
+        if _cached_sampler is None:
+            from ai.vision.video.sampler_service import OpenCVVideoFrameSampler
+
+            _cached_sampler = OpenCVVideoFrameSampler()
+        return _cached_sampler
+
+
+NLPServiceDep = Annotated[NLPServiceProtocol, Depends(get_nlp_service)]
+VisionServiceDep = Annotated[VisionServiceProtocol, Depends(get_vision_service)]
+OCRServiceDep = Annotated[OCRServiceProtocol, Depends(get_ocr_service)]
+GeolocationServiceDep = Annotated[
+    GeolocationServiceProtocol,
+    Depends(get_geolocation_service),
+]
+FusionServiceDep = Annotated[FusionServiceProtocol, Depends(get_fusion_service)]
+VideoSamplerDep = Annotated[VideoFrameSamplerProtocol, Depends(get_video_frame_sampler)]
+
+
+def get_analysis_orchestrator(
+    settings: SettingsDep,
+    nlp_service: NLPServiceDep,
+    vision_service: VisionServiceDep,
+    ocr_service: OCRServiceDep,
+    geolocation_service: GeolocationServiceDep,
+    fusion_service: FusionServiceDep,
+    video_sampler: VideoSamplerDep,
+) -> AnalysisOrchestrator:
+    """Construct an AnalysisOrchestrator wired to protocol-typed AI domain services."""
+    return AnalysisOrchestrator(
+        settings=settings,
+        nlp_service=nlp_service,
+        vision_service=vision_service,
+        ocr_service=ocr_service,
+        geolocation_service=geolocation_service,
+        fusion_service=fusion_service,
+        video_sampler=video_sampler,
+    )
+
+
+AnalysisOrchestratorDep = Annotated[
+    AnalysisOrchestrator,
+    Depends(get_analysis_orchestrator),
+]

@@ -1,0 +1,1228 @@
+import { AlertTriangle, Check, Copy, MapPin } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  ModelMetadataLine,
+  ModelOriginBadge,
+} from "../../components/common/ModelOriginBadge";
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ConfidenceGauge,
+  ErrorAlert,
+  ModalityWeightBar,
+  ModuleConfidenceBar,
+  RiskSpectrumBar,
+  RiskTierBadge,
+  type ModalityWeightSegment,
+} from "../../components/ui";
+import {
+  DEFAULT_AI_DISCLAIMER,
+  type AnalysisResponse,
+  type FusionResult,
+  type ModalityName,
+  type ModuleStatus,
+  type NLPVerdict,
+  type ResolvedLocation,
+  type VisionResult,
+} from "../../types";
+import {
+  formatAssessmentLabel,
+  formatLatency,
+  formatModuleStatus,
+  formatScorePercent,
+  formatTimestamp,
+} from "../../utils";
+
+const SAFE_ELA_ARTIFACT_URL_RE = /^\/media\/ela\/[0-9a-fA-F-]+\.png$/;
+
+function getSafeElaArtifactUrl(
+  rawUrl: string | null | undefined,
+): string | null {
+  if (!rawUrl) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  return SAFE_ELA_ARTIFACT_URL_RE.test(trimmed) ? trimmed : null;
+}
+
+const NLP_VERDICT_LABELS: Record<NLPVerdict, string> = {
+  potentially_reliable: "Potentially reliable",
+  potentially_fake: "Potentially misleading",
+  uncertain: "Uncertain",
+  insufficient_information: "Insufficient information",
+};
+
+const MODALITY_LABELS: Record<ModalityName, string> = {
+  nlp: "NLP",
+  vision: "Vision",
+  ocr: "OCR",
+  geolocation: "Geolocation",
+  cross_modal: "Cross-modal",
+};
+
+const WEIGHT_TONES: Record<ModalityName, ModalityWeightSegment["tone"]> = {
+  nlp: "indigo",
+  vision: "sky",
+  ocr: "amber",
+  geolocation: "emerald",
+  cross_modal: "indigo",
+};
+
+function locationProvenanceLabel(
+  provenance: ResolvedLocation["provenance"],
+): string {
+  if (provenance === "ocr_text") {
+    return "OCR";
+  }
+  if (provenance === "exif_gps") {
+    return "Photo GPS";
+  }
+  return "Text";
+}
+
+function resolveOverallAssessment(finalResult: FusionResult | null): string {
+  if (!finalResult) {
+    return "Not scored";
+  }
+  if (finalResult.assessment_label) {
+    return formatAssessmentLabel(finalResult.assessment_label);
+  }
+  if (finalResult.status === "unavailable_model") {
+    return "Model unavailable";
+  }
+  if (finalResult.risk_tier === "low") {
+    return "Higher credibility";
+  }
+  if (finalResult.risk_tier === "moderate") {
+    return "Needs verification";
+  }
+  if (finalResult.risk_tier === "high") {
+    return "Suspicious";
+  }
+  return "Insufficient evidence";
+}
+
+function resolveModuleStatusFallback(
+  status: ModuleStatus | undefined,
+  notRunFallback: string,
+): string {
+  if (!status) {
+    return notRunFallback;
+  }
+  return formatModuleStatus(status);
+}
+
+function resolveVisionClassificationLabel(vision: VisionResult): string {
+  if (vision.status === "unavailable_model") {
+    return "Model unavailable";
+  }
+  if (vision.status === "failure") {
+    return "Failed";
+  }
+  if (vision.status === "processing") {
+    return "Processing";
+  }
+  if (vision.visual_risk_score === null) {
+    return formatModuleStatus(vision.status);
+  }
+  if (vision.manipulation?.is_synthetic_suspected) {
+    return "Manipulation / synthetic indicators";
+  }
+  if (vision.visual_risk_score >= 0.5) {
+    return "Elevated visual risk indicators";
+  }
+  return "Low visual risk indicators";
+}
+
+function buildReportLimitations(response: AnalysisResponse): string[] {
+  const notes: string[] = [];
+  const { results, final_result: finalResult } = response;
+
+  const moduleChecks: Array<{
+    name: string;
+    status: ModuleStatus | undefined;
+    isBaseline?: boolean;
+  }> = [
+    {
+      name: "NLP",
+      status: results.nlp?.status,
+      isBaseline: results.nlp?.model_meta?.is_baseline,
+    },
+    {
+      name: "Vision",
+      status: results.vision?.status,
+      isBaseline: results.vision?.model_meta?.is_baseline,
+    },
+    {
+      name: "OCR",
+      status: results.ocr?.status,
+      isBaseline: results.ocr?.model_meta?.is_baseline,
+    },
+    {
+      name: "Geolocation",
+      status: results.geolocation?.status,
+      isBaseline: results.geolocation?.model_meta?.is_baseline,
+    },
+  ];
+
+  for (const mod of moduleChecks) {
+    if (mod.status === "unavailable_model") {
+      notes.push(`${mod.name} model was not loaded; skipped.`);
+    } else if (mod.status === "insufficient_input") {
+      notes.push(`${mod.name} did not have enough input to score.`);
+    } else if (mod.status === "low_confidence") {
+      notes.push(`${mod.name} confidence was low (< 50%).`);
+    } else if (mod.status === "failure") {
+      notes.push(`${mod.name} failed and was skipped.`);
+    }
+    if (
+      mod.isBaseline &&
+      (mod.status === "success" || mod.status === "low_confidence")
+    ) {
+      notes.push(
+        `${mod.name} used a fallback rule instead of a trained model.`,
+      );
+    }
+  }
+
+  if (response.input_type === "text") {
+    notes.push("Text submission: Vision and OCR do not apply.");
+  }
+  if (response.input_type === "video") {
+    notes.push("Video checks sample up to 30 keyframes (1 fps, max 60 s).");
+  }
+  if (
+    finalResult &&
+    finalResult.overall_risk_score === null &&
+    finalResult.risk_tier === "inconclusive"
+  ) {
+    notes.push("No overall score because no prediction modules succeeded.");
+  }
+
+  return notes;
+}
+
+export function AnalysisReportView({
+  response,
+}: {
+  response: AnalysisResponse;
+}) {
+  const [copiedId, setCopiedId] = useState(false);
+  const { results, final_result: finalResult } = response;
+  const credibilityScore =
+    finalResult?.overall_risk_score !== null &&
+    finalResult?.overall_risk_score !== undefined
+      ? Math.max(0, Math.min(1, 1 - finalResult.overall_risk_score))
+      : null;
+
+  const activeWeightSegments: ModalityWeightSegment[] = (
+    finalResult?.contributions ?? []
+  )
+    .filter((item) => item.included_in_score && item.normalized_weight > 0)
+    .map((item) => ({
+      modality: MODALITY_LABELS[item.modality],
+      weight: item.normalized_weight,
+      active: true,
+      tone: WEIGHT_TONES[item.modality],
+    }));
+
+  const moduleWarnings = [
+    ...(finalResult?.warnings ?? []),
+    ...(results.nlp?.warnings ?? []).map((w) => `NLP: ${w}`),
+    ...(results.vision?.warnings ?? []).map((w) => `Vision: ${w}`),
+    ...(results.ocr?.warnings ?? []).map((w) => `OCR: ${w}`),
+    ...(results.geolocation?.warnings ?? []).map((w) => `Geolocation: ${w}`),
+  ];
+
+  const isTextOnly = response.input_type === "text";
+  const isPartial = response.status === "partial";
+  const evaluatedNames = (finalResult?.evaluated_modalities ?? []).map(
+    (m) => MODALITY_LABELS[m],
+  );
+  const unavailableNames = (finalResult?.unavailable_modalities ?? []).map(
+    (m) => MODALITY_LABELS[m],
+  );
+  const timestampIso = response.completed_at ?? response.created_at;
+  const reportLimitations = buildReportLimitations(response);
+
+  const handleCopyId = () => {
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function"
+    ) {
+      void navigator.clipboard.writeText(response.analysis_id).then(() => {
+        setCopiedId(true);
+        window.setTimeout(() => setCopiedId(false), 1800);
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {response.error && (
+        <ErrorAlert title="Analysis error" message={response.error.message} />
+      )}
+
+      {isPartial && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <p className="font-semibold">Partial analysis result</p>
+            <p className="leading-relaxed text-amber-900/90 dark:text-amber-200/90">
+              Some modules were unavailable or failed. Missing modules are
+              skipped and don&apos;t count against the score.
+            </p>
+            {(evaluatedNames.length > 0 || unavailableNames.length > 0) && (
+              <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                Evaluated:{" "}
+                {evaluatedNames.length > 0 ? evaluatedNames.join(", ") : "None"}{" "}
+                · Excluded:{" "}
+                {unavailableNames.length > 0
+                  ? unavailableNames.join(", ")
+                  : "None"}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Final assessment, report metadata, credibility & confidence */}
+      <Card>
+        <CardHeader>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Overall assessment
+              </span>
+              <Badge variant="outline" className="capitalize">
+                {response.input_type}
+              </Badge>
+              <Badge variant="outline" className="capitalize">
+                {response.status}
+              </Badge>
+              {response.cached && <Badge variant="info">Cached</Badge>}
+            </div>
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+              {resolveOverallAssessment(finalResult)}
+            </h3>
+          </div>
+          <RiskTierBadge tier={finalResult?.risk_tier ?? null} />
+        </CardHeader>
+
+        <CardContent className="space-y-6">
+          <dl className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="min-w-0">
+              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Analysis ID
+              </dt>
+              <dd className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-slate-900 dark:text-slate-100">
+                <span className="truncate" title={response.analysis_id}>
+                  {response.analysis_id}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyId}
+                  aria-label="Copy analysis ID"
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  {copiedId ? (
+                    <Check
+                      className="h-3 w-3 text-emerald-500"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                  )}
+                </button>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Submission type
+              </dt>
+              <dd className="mt-1 font-medium capitalize text-slate-900 dark:text-slate-100">
+                {response.input_type}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Processing status
+              </dt>
+              <dd className="mt-1 font-medium capitalize text-slate-900 dark:text-slate-100">
+                {response.status}
+                {response.cached ? " · cached" : ""}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Analysis timestamp
+              </dt>
+              <dd className="mt-1 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                <time dateTime={timestampIso}>
+                  {formatTimestamp(timestampIso)}
+                </time>{" "}
+                <span className="font-normal text-slate-500 dark:text-slate-400">
+                  · {formatLatency(response.processing_ms)}
+                </span>
+              </dd>
+            </div>
+          </dl>
+
+          <div className="grid gap-6 md:grid-cols-[auto_1fr_auto] md:items-center">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-950/60">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Credibility score
+              </p>
+              <p className="mt-1 tabular-nums text-2xl font-semibold text-slate-900 dark:text-white">
+                {credibilityScore !== null
+                  ? formatScorePercent(credibilityScore)
+                  : "Unavailable"}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {credibilityScore !== null
+                  ? "Based on combined risk"
+                  : "No models scored"}
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              <RiskSpectrumBar
+                score={finalResult?.overall_risk_score ?? null}
+                riskTier={finalResult?.risk_tier ?? null}
+                label="Combined risk score"
+              />
+              {activeWeightSegments.length > 0 && (
+                <ModalityWeightBar
+                  items={activeWeightSegments}
+                  label="Active fusion weights"
+                />
+              )}
+            </div>
+
+            <div className="flex justify-center md:px-2">
+              <ConfidenceGauge
+                value={finalResult?.confidence ?? null}
+                label="Overall confidence"
+              />
+            </div>
+          </div>
+
+          {finalResult?.summary && (
+            <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+              {finalResult.summary}
+            </p>
+          )}
+
+          {/* Model confidence values across modules */}
+          <div className="space-y-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Model confidence values
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <ModuleConfidenceBar
+                label="Combined fusion"
+                confidence={finalResult?.confidence ?? null}
+                statusText={resolveModuleStatusFallback(
+                  finalResult?.status,
+                  "Not scored",
+                )}
+                unavailable={finalResult?.status === "unavailable_model"}
+              />
+              <ModuleConfidenceBar
+                label="NLP"
+                confidence={results.nlp?.confidence ?? null}
+                statusText={resolveModuleStatusFallback(
+                  results.nlp?.status,
+                  "Not run",
+                )}
+                unavailable={results.nlp?.status === "unavailable_model"}
+              />
+              <ModuleConfidenceBar
+                label="Vision"
+                confidence={results.vision?.confidence ?? null}
+                statusText={resolveModuleStatusFallback(
+                  results.vision?.status,
+                  isTextOnly ? "Not applicable" : "Not run",
+                )}
+                unavailable={results.vision?.status === "unavailable_model"}
+              />
+              <ModuleConfidenceBar
+                label="OCR"
+                confidence={results.ocr?.confidence ?? null}
+                statusText={resolveModuleStatusFallback(
+                  results.ocr?.status,
+                  isTextOnly ? "Not applicable" : "Not run",
+                )}
+                unavailable={results.ocr?.status === "unavailable_model"}
+              />
+              <ModuleConfidenceBar
+                label="Geolocation"
+                confidence={results.geolocation?.confidence ?? null}
+                statusText={resolveModuleStatusFallback(
+                  results.geolocation?.status,
+                  "Not run",
+                )}
+                unavailable={
+                  results.geolocation?.status === "unavailable_model"
+                }
+              />
+            </div>
+          </div>
+
+          {finalResult?.cross_modal &&
+            (finalResult.cross_modal.similarity_score !== null ||
+              finalResult.cross_modal.summary) && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                    Cross-modal consistency
+                  </span>
+                  <span className="tabular-nums text-slate-600 dark:text-slate-400">
+                    {finalResult.cross_modal.similarity_score !== null
+                      ? `Alignment ${formatScorePercent(finalResult.cross_modal.similarity_score)}`
+                      : formatModuleStatus(finalResult.cross_modal.status)}
+                    {finalResult.cross_modal.mismatch_suspected
+                      ? " · Mismatch suspected"
+                      : ""}
+                  </span>
+                </div>
+                {finalResult.cross_modal.summary && (
+                  <p className="mt-1 text-slate-600 dark:text-slate-400">
+                    {finalResult.cross_modal.summary}
+                  </p>
+                )}
+              </div>
+            )}
+
+          {finalResult && finalResult.contributions.length > 0 && (
+            <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Module contributions
+              </p>
+              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {finalResult.contributions.map((c) => (
+                  <li
+                    key={c.modality}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-slate-900 dark:text-slate-100">
+                          {MODALITY_LABELS[c.modality]}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {formatModuleStatus(c.module_status)}
+                        </span>
+                      </div>
+                      {c.rationale && (
+                        <p className="text-slate-500 dark:text-slate-400">
+                          {c.rationale}
+                        </p>
+                      )}
+                    </div>
+                    <div className="tabular-nums font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                      {c.included_in_score
+                        ? `Risk ${formatScorePercent(c.raw_risk_score)} · Weight ${formatScorePercent(c.normalized_weight, 0)}`
+                        : "Excluded (0%)"}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* NLP classification & Vision classification */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>NLP classification</CardTitle>
+              <CardDescription>
+                Text credibility, bias, and named entities.
+              </CardDescription>
+            </div>
+            {results.nlp ? (
+              <ModelOriginBadge
+                status={results.nlp.status}
+                modelMeta={results.nlp.model_meta}
+              />
+            ) : (
+              <Badge variant="outline">Not run</Badge>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {!results.nlp ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No NLP output was recorded for this analysis.
+              </p>
+            ) : (
+              <>
+                {results.nlp.error && (
+                  <ErrorAlert
+                    title="NLP module error"
+                    message={results.nlp.error.message}
+                  />
+                )}
+                {results.nlp.status === "unavailable_model" && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                    NLP model not loaded. No text classification.
+                  </div>
+                )}
+                <ModelMetadataLine
+                  modelMeta={results.nlp.model_meta}
+                  status={results.nlp.status}
+                  statusReason={results.nlp.status_reason}
+                />
+
+                <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Classification
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                      {results.nlp.verdict
+                        ? NLP_VERDICT_LABELS[results.nlp.verdict]
+                        : results.nlp.status === "unavailable_model"
+                          ? "Model unavailable"
+                          : "Not scored"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Confidence
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.nlp.confidence !== null
+                        ? formatScorePercent(results.nlp.confidence)
+                        : formatModuleStatus(results.nlp.status)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Text risk score
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.nlp.credibility
+                        ? formatScorePercent(results.nlp.credibility.risk_score)
+                        : "Unavailable"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Tokens analyzed
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.nlp.alphabetic_token_count}
+                    </dd>
+                  </div>
+                </dl>
+
+                {Object.keys(results.nlp.label_probabilities).length > 0 && (
+                  <div className="space-y-1 text-xs">
+                    <p className="font-medium text-slate-700 dark:text-slate-300">
+                      Label distribution
+                      {results.nlp.predicted_label
+                        ? ` (predicted: ${results.nlp.predicted_label})`
+                        : ""}
+                    </p>
+                    <div className="flex flex-wrap gap-2 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                      {Object.entries(results.nlp.label_probabilities).map(
+                        ([label, prob]) => (
+                          <span
+                            key={label}
+                            className="rounded border border-slate-200 px-2 py-0.5 dark:border-slate-800"
+                          >
+                            {label}: {formatScorePercent(prob)}
+                          </span>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {results.nlp.bias && (
+                  <div className="space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-medium text-slate-700 dark:text-slate-300">
+                        Media bias framing:{" "}
+                        <span className="capitalize">
+                          {results.nlp.bias.slant}
+                        </span>
+                      </p>
+                      <span className="tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                        Confidence{" "}
+                        {formatScorePercent(results.nlp.bias.confidence)}
+                        {results.nlp.bias.loaded_language_score !== null
+                          ? ` · Loaded language ${formatScorePercent(results.nlp.bias.loaded_language_score)}`
+                          : ""}
+                      </span>
+                    </div>
+                    <ModalityWeightBar
+                      label="Bias probabilities"
+                      items={[
+                        {
+                          modality: "Left",
+                          weight: results.nlp.bias.probabilities.left,
+                          tone: "sky",
+                        },
+                        {
+                          modality: "Center",
+                          weight: results.nlp.bias.probabilities.center,
+                          tone: "emerald",
+                        },
+                        {
+                          modality: "Right",
+                          weight: results.nlp.bias.probabilities.right,
+                          tone: "amber",
+                        },
+                      ]}
+                    />
+                  </div>
+                )}
+
+                {results.nlp.sensationalism_score !== null && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Sensationalism score:{" "}
+                    <span className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                      {formatScorePercent(results.nlp.sensationalism_score)}
+                    </span>
+                  </p>
+                )}
+
+                {results.nlp.evidence_spans.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Highlighted phrases
+                    </p>
+                    <ul className="space-y-1">
+                      {results.nlp.evidence_spans
+                        .slice(0, 5)
+                        .map((span, idx) => (
+                          <li
+                            key={`${span.text}-${idx}`}
+                            className="rounded border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-800"
+                          >
+                            <span className="text-slate-800 dark:text-slate-200">
+                              &ldquo;{span.text}&rdquo;
+                            </span>{" "}
+                            <span className="text-slate-500 dark:text-slate-400">
+                              ({span.signal_type.replace("_", " ")} ·{" "}
+                              {formatScorePercent(span.impact_score)})
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                )}
+
+                {results.nlp.entities.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Named entities
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {results.nlp.entities.slice(0, 12).map((ent, idx) => (
+                        <Badge
+                          key={`${ent.text}-${ent.start_char}-${idx}`}
+                          variant={ent.is_geographic ? "info" : "outline"}
+                        >
+                          {ent.text} ({ent.label})
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Vision classification</CardTitle>
+              <CardDescription>
+                Image manipulation and metadata checks.
+              </CardDescription>
+            </div>
+            {results.vision ? (
+              <ModelOriginBadge
+                status={results.vision.status}
+                modelMeta={results.vision.model_meta}
+              />
+            ) : (
+              <Badge variant="outline">
+                {isTextOnly ? "Not applicable" : "Not run"}
+              </Badge>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {!results.vision ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isTextOnly
+                  ? "Not run for text-only submissions."
+                  : "No vision output was recorded."}
+              </p>
+            ) : (
+              <>
+                {results.vision.error && (
+                  <ErrorAlert
+                    title="Vision module error"
+                    message={results.vision.error.message}
+                  />
+                )}
+                {results.vision.status === "unavailable_model" && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                    Vision model not loaded. No image scores.
+                  </div>
+                )}
+                <ModelMetadataLine
+                  modelMeta={results.vision.model_meta}
+                  status={results.vision.status}
+                  statusReason={results.vision.status_reason}
+                />
+
+                <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Classification
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                      {resolveVisionClassificationLabel(results.vision)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Confidence
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.vision.confidence !== null
+                        ? formatScorePercent(results.vision.confidence)
+                        : formatModuleStatus(results.vision.status)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Visual risk score
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.vision.visual_risk_score !== null
+                        ? formatScorePercent(results.vision.visual_risk_score)
+                        : "Unavailable"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Frames sampled
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.vision.sampled_frame_count}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Manipulation score
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.vision.manipulation?.manipulation_score !==
+                        null &&
+                      results.vision.manipulation?.manipulation_score !==
+                        undefined
+                        ? formatScorePercent(
+                            results.vision.manipulation.manipulation_score,
+                          )
+                        : "Unavailable"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">
+                      Deepfake score
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                      {results.vision.deepfake?.deepfake_score !== null &&
+                      results.vision.deepfake?.deepfake_score !== undefined
+                        ? formatScorePercent(
+                            results.vision.deepfake.deepfake_score,
+                          )
+                        : results.vision.deepfake?.faces_detected === 0 &&
+                            results.vision.deepfake.status === "missing_results"
+                          ? "No faces detected"
+                          : "Unavailable"}
+                    </dd>
+                  </div>
+                </dl>
+
+                {results.vision.ela && (
+                  <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                    <p>
+                      ELA anomaly score:{" "}
+                      <span className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                        {formatScorePercent(results.vision.ela.anomaly_score)}
+                      </span>
+                      {results.vision.ela.summary
+                        ? ` · ${results.vision.ela.summary}`
+                        : ""}
+                    </p>
+                    {getSafeElaArtifactUrl(results.vision.ela.artifact_url) && (
+                      <a
+                        href={getSafeElaArtifactUrl(
+                          results.vision.ela.artifact_url,
+                        )!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        View ELA heatmap
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {results.vision.exif && (
+                  <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                    <div>
+                      EXIF metadata:{" "}
+                      {results.vision.exif.exif_present
+                        ? [
+                            results.vision.exif.camera_make,
+                            results.vision.exif.camera_model,
+                            results.vision.exif.software_tag,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Present"
+                        : "None found"}
+                      {results.vision.exif.gps && (
+                        <span className="ml-1.5 font-mono">
+                          ({results.vision.exif.gps.latitude.toFixed(4)},{" "}
+                          {results.vision.exif.gps.longitude.toFixed(4)})
+                        </span>
+                      )}
+                    </div>
+                    {results.vision.exif.anomaly_notes.length > 0 && (
+                      <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+                        {results.vision.exif.anomaly_notes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {results.vision.deepfake &&
+                  results.vision.deepfake.flagged_frames.length > 0 && (
+                    <div className="space-y-1 text-xs">
+                      <p className="font-medium text-slate-700 dark:text-slate-300">
+                        Flagged frames
+                      </p>
+                      <ul className="space-y-1 text-slate-500 dark:text-slate-400">
+                        {results.vision.deepfake.flagged_frames.map((frame) => (
+                          <li key={frame.frame_index} className="tabular-nums">
+                            Frame {frame.frame_index} (
+                            {frame.timestamp_seconds.toFixed(1)}s) ·{" "}
+                            {formatScorePercent(frame.deepfake_score)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* OCR extracted text & Extracted geographical entities */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>OCR extracted text</CardTitle>
+              <CardDescription>Text found in the media.</CardDescription>
+            </div>
+            {results.ocr ? (
+              <ModelOriginBadge
+                status={results.ocr.status}
+                modelMeta={results.ocr.model_meta}
+              />
+            ) : (
+              <Badge variant="outline">
+                {isTextOnly ? "Not applicable" : "Not run"}
+              </Badge>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {!results.ocr ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isTextOnly
+                  ? "Not run for text-only submissions."
+                  : "No OCR output was recorded."}
+              </p>
+            ) : (
+              <>
+                {results.ocr.error && (
+                  <ErrorAlert
+                    title="OCR module error"
+                    message={results.ocr.error.message}
+                  />
+                )}
+                <ModelMetadataLine
+                  modelMeta={results.ocr.model_meta}
+                  status={results.ocr.status}
+                  statusReason={results.ocr.status_reason}
+                />
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                  {results.ocr.status === "unavailable_model" ? (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      OCR not available. No text extracted.
+                    </p>
+                  ) : results.ocr.cleaned_text.trim() ? (
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-800 dark:text-slate-200">
+                      {results.ocr.cleaned_text}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      No readable text extracted.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-4 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  <span>{results.ocr.alphabetic_token_count} words</span>
+                  <span>{results.ocr.frames_sampled} frames sampled</span>
+                  <span>{results.ocr.regions.length} text regions</span>
+                  {results.ocr.deduplicated_line_count > 0 && (
+                    <span>
+                      {results.ocr.deduplicated_line_count} lines deduplicated
+                    </span>
+                  )}
+                  {results.ocr.ui_chrome_stripped_count > 0 && (
+                    <span>
+                      {results.ocr.ui_chrome_stripped_count} UI lines stripped
+                    </span>
+                  )}
+                  <span>
+                    Confidence{" "}
+                    {results.ocr.confidence !== null
+                      ? formatScorePercent(results.ocr.confidence)
+                      : formatModuleStatus(results.ocr.status)}
+                  </span>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Extracted geographical entities</CardTitle>
+              <CardDescription>
+                Places mentioned in the content.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              {results.geolocation ? (
+                <ModelOriginBadge
+                  status={results.geolocation.status}
+                  modelMeta={results.geolocation.model_meta}
+                />
+              ) : (
+                <Badge variant="outline">Not run</Badge>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {!results.geolocation ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No geolocation data recorded.
+              </p>
+            ) : (
+              <>
+                {results.geolocation.error && (
+                  <ErrorAlert
+                    title="Geolocation module error"
+                    message={results.geolocation.error.message}
+                  />
+                )}
+                {results.geolocation.status === "unavailable_model" && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                    Geolocation model unavailable.
+                  </div>
+                )}
+                <ModelMetadataLine
+                  modelMeta={results.geolocation.model_meta}
+                  status={results.geolocation.status}
+                  statusReason={results.geolocation.status_reason}
+                />
+
+                {results.geolocation.coordinate_conflict_detected && (
+                  <ErrorAlert
+                    title="Location conflict"
+                    message={
+                      results.geolocation.conflict_summary ??
+                      "Photo GPS coordinates differ from places mentioned in text."
+                    }
+                  />
+                )}
+
+                {results.geolocation.locations.length === 0 &&
+                results.geolocation.unresolved_mentions.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No geographical places detected.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                    {results.geolocation.locations.map((loc, idx) => (
+                      <li
+                        key={`${loc.resolved_name}-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <p className="font-medium text-slate-900 dark:text-slate-100">
+                            {loc.resolved_name}
+                          </p>
+                          <p className="text-slate-500 dark:text-slate-400">
+                            Mention: {loc.surface_form} ·{" "}
+                            {locationProvenanceLabel(loc.provenance)} ·{" "}
+                            {loc.entity_type} · Confidence{" "}
+                            {formatScorePercent(loc.confidence)}
+                          </p>
+                        </div>
+                        <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                          {loc.latitude.toFixed(3)}, {loc.longitude.toFixed(3)}
+                        </span>
+                      </li>
+                    ))}
+                    {results.geolocation.unresolved_mentions.map((u, idx) => (
+                      <li
+                        key={`${u.surface_form}-unresolved-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-500 dark:text-slate-400"
+                      >
+                        <span>
+                          {u.surface_form} (unresolved · {u.reason})
+                        </span>
+                        <span>No coordinates</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                    Module confidence:{" "}
+                    {results.geolocation.confidence !== null
+                      ? formatScorePercent(results.geolocation.confidence)
+                      : formatModuleStatus(results.geolocation.status)}
+                  </span>
+                  <Link
+                    to={`/map?analysisId=${encodeURIComponent(response.analysis_id)}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                  >
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    View on geographical dashboard
+                  </Link>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card variant="subtle">
+        <CardHeader>
+          <div>
+            <CardTitle>Notes and limitations</CardTitle>
+            <CardDescription>Scope and missing modules.</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          <p>{finalResult?.disclaimer ?? DEFAULT_AI_DISCLAIMER}</p>
+
+          {finalResult && (
+            <div className="flex flex-wrap gap-4">
+              <span>
+                <strong className="font-medium text-slate-800 dark:text-slate-200">
+                  Evaluated:
+                </strong>{" "}
+                {finalResult.evaluated_modalities.length > 0
+                  ? finalResult.evaluated_modalities
+                      .map((m) => MODALITY_LABELS[m])
+                      .join(", ")
+                  : "None"}
+              </span>
+              <span>
+                <strong className="font-medium text-slate-800 dark:text-slate-200">
+                  Unavailable / excluded:
+                </strong>{" "}
+                {finalResult.unavailable_modalities.length > 0
+                  ? finalResult.unavailable_modalities
+                      .map((m) => MODALITY_LABELS[m])
+                      .join(", ")
+                  : "None"}
+              </span>
+            </div>
+          )}
+
+          {reportLimitations.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-medium text-slate-700 dark:text-slate-300">
+                Limitations
+              </p>
+              <ul className="list-disc space-y-1 pl-4">
+                {reportLimitations.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {finalResult && finalResult.key_findings.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-medium text-slate-700 dark:text-slate-300">
+                Key findings
+              </p>
+              <ul className="list-disc space-y-1 pl-4">
+                {finalResult.key_findings.map((finding) => (
+                  <li key={finding}>{finding}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {moduleWarnings.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-medium text-slate-700 dark:text-slate-300">
+                Warnings
+              </p>
+              <ul className="list-disc space-y-1 pl-4">
+                {moduleWarnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p>
+            Unavailable modules are skipped rather than counted as high risk.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
