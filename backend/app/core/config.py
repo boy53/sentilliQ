@@ -202,6 +202,11 @@ class Settings(BaseSettings):
         if self.app_env == "production":
             if self.debug:
                 raise ValueError("debug must be False when app_env is 'production'.")
+            db_url = self.get_database_url()
+            if db_url is not None and db_url.startswith("sqlite"):
+                raise ValueError(
+                    "SQLite database URLs are not permitted when app_env is 'production'."
+                )
             if (
                 self.postgres_password is not None
                 and self.postgres_password.get_secret_value().strip() == "CHANGE_ME_STRONG_PASSWORD"

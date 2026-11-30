@@ -3,9 +3,9 @@
 from pathlib import Path
 
 import pytest
-from app.core.config import REPO_ROOT, Settings
 from pydantic import ValidationError
 
+from app.core.config import REPO_ROOT, Settings
 from shared.constants import (
     MAX_IMAGE_SIZE_BYTES,
     MAX_VIDEO_DURATION_SECONDS,
@@ -85,3 +85,28 @@ def test_resolve_repo_path_handles_relative_and_absolute() -> None:
 
     abs_target = Path("/tmp/custom-registry.yaml").resolve()
     assert settings.resolve_repo_path(str(abs_target)) == abs_target
+
+
+def test_production_database_url_normalization_and_sqlite_rejection() -> None:
+    """Normalize PostgreSQL scheme aliases and reject SQLite in production."""
+    for raw in (
+        "postgres://user:pass@db.example.com:5432/sentilliq",
+        "postgresql://user:pass@db.example.com:5432/sentilliq",
+        "postgresql+psycopg2://user:pass@db.example.com:5432/sentilliq",
+    ):
+        settings = Settings(
+            _env_file=None,
+            app_env="production",
+            database_url=raw,
+        )
+        assert (
+            settings.get_database_url()
+            == "postgresql+psycopg://user:pass@db.example.com:5432/sentilliq"
+        )
+
+    with pytest.raises(ValidationError, match="SQLite database URLs are not permitted"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            database_url="sqlite:///./prod.db",
+        )
