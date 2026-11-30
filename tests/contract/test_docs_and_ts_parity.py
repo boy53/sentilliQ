@@ -90,6 +90,9 @@ def test_typescript_enums_and_interfaces_match_python_contracts() -> None:
         "ErrorResponse",
         "ModelMetadata",
         "EvidenceVerificationResult",
+        "EvidencePassage",
+        "ClaimVerificationItem",
+        "KnowledgeSourceResult",
         "UrlExtractionSummary",
     ]
     for interface_name in expected_interfaces:

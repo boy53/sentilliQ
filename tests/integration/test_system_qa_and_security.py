@@ -90,6 +90,7 @@ def _create_isolated_app(
         database_url=f"sqlite:///{db_file.as_posix()}",
         media_storage_dir=str(storage_dir),
         geocoder_allow_live=False,
+        verification_allow_live=False,
         **setting_overrides,
     )
     if init_schema:

@@ -277,6 +277,10 @@ class AnalysisOrchestrator:
                 if settings.newsapi_api_key is not None
                 else None
             ),
+            enable_wikipedia_rag=settings.verification_allow_live and settings.enable_wikipedia_rag,
+            enable_open_news_rag=settings.verification_allow_live and settings.enable_open_news_rag,
+            cache_ttl_seconds=settings.verification_cache_ttl_seconds,
+            cache_max_entries=settings.verification_cache_max_entries,
         )
         self._session_provider = session_provider
 

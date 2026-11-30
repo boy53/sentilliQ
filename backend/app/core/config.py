@@ -123,8 +123,13 @@ class Settings(BaseSettings):
     max_url_images_to_inspect: int = Field(default=1, ge=0, le=5)
     allow_private_url_targets: bool = Field(default=False)
 
-    # External Verification Sources (env keys read from .env / environment; never hardcoded)
+    # External Verification & RAG Sources (open sources run keyless; keys optional)
     verification_timeout_seconds: float = Field(default=10.0, gt=0.5, le=60.0)
+    verification_allow_live: bool = True
+    enable_wikipedia_rag: bool = True
+    enable_open_news_rag: bool = True
+    verification_cache_ttl_seconds: int = Field(default=600, ge=0, le=86400)
+    verification_cache_max_entries: int = Field(default=256, ge=0, le=4096)
     enable_google_fact_check: bool = True
     google_fact_check_api_key: SecretStr | None = None
     enable_claimbuster: bool = True

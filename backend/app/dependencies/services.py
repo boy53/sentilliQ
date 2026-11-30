@@ -31,6 +31,7 @@ _cached_ocr: tuple[str, OCRServiceProtocol] | None = None
 _cached_geo: tuple[tuple[str, str, float, bool], GeolocationServiceProtocol] | None = None
 _cached_fusion: FusionServiceProtocol | None = None
 _cached_sampler: VideoFrameSamplerProtocol | None = None
+_cached_verification: tuple[tuple[object, ...], EvidenceVerificationService] | None = None
 
 
 def get_health_repository(settings: SettingsDep) -> HealthRepositoryProtocol:
@@ -158,28 +159,56 @@ def get_url_fetcher_service(settings: SettingsDep) -> UrlFetcherService:
 
 
 def get_verification_service(settings: SettingsDep) -> EvidenceVerificationService:
-    """Build EvidenceVerificationService reading toggles and API keys from Settings."""
-    return EvidenceVerificationService(
-        timeout_seconds=settings.verification_timeout_seconds,
-        enable_google_fact_check=settings.enable_google_fact_check,
-        google_fact_check_api_key=(
-            settings.google_fact_check_api_key.get_secret_value()
-            if settings.google_fact_check_api_key is not None
-            else None
-        ),
-        enable_claimbuster=settings.enable_claimbuster,
-        claimbuster_api_key=(
-            settings.claimbuster_api_key.get_secret_value()
-            if settings.claimbuster_api_key is not None
-            else None
-        ),
-        enable_newsapi=settings.enable_newsapi,
-        newsapi_api_key=(
-            settings.newsapi_api_key.get_secret_value()
-            if settings.newsapi_api_key is not None
-            else None
-        ),
+    """Lazily initialize and share a cached EvidenceVerificationService instance."""
+    global _cached_verification
+    fc_key = (
+        settings.google_fact_check_api_key.get_secret_value()
+        if settings.google_fact_check_api_key is not None
+        else None
     )
+    cb_key = (
+        settings.claimbuster_api_key.get_secret_value()
+        if settings.claimbuster_api_key is not None
+        else None
+    )
+    news_key = (
+        settings.newsapi_api_key.get_secret_value()
+        if settings.newsapi_api_key is not None
+        else None
+    )
+    wiki_enabled = bool(settings.verification_allow_live and settings.enable_wikipedia_rag)
+    open_news_enabled = bool(settings.verification_allow_live and settings.enable_open_news_rag)
+    cache_key: tuple[object, ...] = (
+        float(settings.verification_timeout_seconds),
+        bool(settings.enable_google_fact_check),
+        fc_key,
+        bool(settings.enable_claimbuster),
+        cb_key,
+        bool(settings.enable_newsapi),
+        news_key,
+        wiki_enabled,
+        open_news_enabled,
+        int(settings.verification_cache_ttl_seconds),
+        int(settings.verification_cache_max_entries),
+    )
+    with _service_lock:
+        if _cached_verification is not None and _cached_verification[0] == cache_key:
+            return _cached_verification[1]
+        instance = EvidenceVerificationService(
+            timeout_seconds=settings.verification_timeout_seconds,
+            enable_google_fact_check=settings.enable_google_fact_check,
+            google_fact_check_api_key=fc_key,
+            enable_claimbuster=settings.enable_claimbuster,
+            claimbuster_api_key=cb_key,
+            enable_newsapi=settings.enable_newsapi,
+            newsapi_api_key=news_key,
+            enable_wikipedia_rag=wiki_enabled,
+            enable_open_news_rag=open_news_enabled,
+            cache_ttl_seconds=settings.verification_cache_ttl_seconds,
+            cache_max_entries=settings.verification_cache_max_entries,
+        )
+        _cached_verification = (cache_key, instance)
+        return instance
 
 
 NLPServiceDep = Annotated[NLPServiceProtocol, Depends(get_nlp_service)]

@@ -3,6 +3,14 @@ export type VerificationSourceStatus =
 
 export type NewsStanceHint = "corroborating" | "contradicting" | "related";
 
+export type EvidenceVerdict =
+  "supported" | "partially_supported" | "contested" | "refuted" | "unverified";
+
+export type EvidenceSourceType = "fact_check" | "wikipedia" | "news";
+
+export type ClaimVerificationStatus =
+  "supported" | "contested" | "refuted" | "unverified";
+
 export interface FactCheckMatch {
   claim_text: string;
   claimant: string | null;
@@ -42,14 +50,57 @@ export interface NewsCoverageArticle {
   published_at: string | null;
   description: string | null;
   stance_hint: NewsStanceHint;
+  relevance_score?: number | null;
 }
 
 export interface NewsVerificationSourceResult {
   status: VerificationSourceStatus;
   status_reason: string | null;
+  provider?: string | null;
   query: string | null;
   total_results: number;
   articles: NewsCoverageArticle[];
+}
+
+export interface KnowledgeArticle {
+  title: string;
+  extract: string;
+  url: string;
+  source_name: string;
+  relevance_score?: number | null;
+}
+
+export interface KnowledgeSourceResult {
+  status: VerificationSourceStatus;
+  status_reason: string | null;
+  queries_searched: string[];
+  articles: KnowledgeArticle[];
+}
+
+export interface EvidencePassage {
+  id: string;
+  source_type: EvidenceSourceType;
+  provider: string;
+  title: string;
+  snippet: string;
+  url: string | null;
+  publisher: string | null;
+  published_at: string | null;
+  relevance_score: number;
+  stance: NewsStanceHint;
+  matched_claim_index: number | null;
+  rating: string | null;
+}
+
+export interface ClaimVerificationItem {
+  claim_text: string;
+  check_worthiness: number;
+  status: ClaimVerificationStatus;
+  supporting_count: number;
+  contradicting_count: number;
+  related_count: number;
+  evidence_ids: string[];
+  rationale: string;
 }
 
 export interface EvidenceVerificationResult {
@@ -57,9 +108,16 @@ export interface EvidenceVerificationResult {
   status: "completed" | "partial" | "unavailable";
   status_reason: string | null;
   processing_ms: number | null;
+  cache_hit?: boolean;
+  overall_verdict?: EvidenceVerdict;
+  evidence_confidence?: number | null;
+  grounded_summary?: string | null;
   fact_check: FactCheckSourceResult;
   claimbuster: ClaimBusterSourceResult;
   news_coverage: NewsVerificationSourceResult;
+  knowledge_base?: KnowledgeSourceResult | null;
+  claims?: ClaimVerificationItem[];
+  evidence_passages?: EvidencePassage[];
 }
 
 export interface UrlExtractionSummary {

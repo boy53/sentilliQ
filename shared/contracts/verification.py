@@ -14,6 +14,15 @@ from shared.contracts.base import (
 
 VerificationSourceStatus = Literal["available", "unavailable", "disabled", "error"]
 NewsStanceHint = Literal["corroborating", "contradicting", "related"]
+EvidenceVerdict = Literal[
+    "supported",
+    "partially_supported",
+    "contested",
+    "refuted",
+    "unverified",
+]
+EvidenceSourceType = Literal["fact_check", "wikipedia", "news"]
+ClaimVerificationStatus = Literal["supported", "contested", "refuted", "unverified"]
 
 
 class FactCheckMatch(ContractBaseModel):
@@ -56,7 +65,7 @@ class ClaimBusterSourceResult(ContractBaseModel):
 
 
 class NewsCoverageArticle(ContractBaseModel):
-    """Article metadata returned by NewsAPI corroboration/contradiction search."""
+    """Article metadata returned by news corroboration/contradiction search."""
 
     title: str = Field(min_length=1, max_length=500)
     source_name: str | None = Field(default=None, max_length=255)
@@ -65,28 +74,86 @@ class NewsCoverageArticle(ContractBaseModel):
     published_at: str | None = Field(default=None, max_length=64)
     description: str | None = Field(default=None, max_length=1000)
     stance_hint: NewsStanceHint = "related"
+    relevance_score: Score01 | None = None
 
 
 class NewsVerificationSourceResult(ContractBaseModel):
-    """Status and retrieved news articles from NewsAPI."""
+    """Status and retrieved news articles from NewsAPI or open news RSS/GDELT."""
 
     status: VerificationSourceStatus
     status_reason: str | None = Field(default=None, max_length=500)
+    provider: str | None = Field(default=None, max_length=64)
     query: str | None = Field(default=None, max_length=300)
     total_results: NonNegativeInt = 0
     articles: list[NewsCoverageArticle] = Field(default_factory=list, max_length=10)
 
 
+class KnowledgeArticle(ContractBaseModel):
+    """Encyclopedic reference summary retrieved without API keys (e.g., Wikipedia)."""
+
+    title: str = Field(min_length=1, max_length=500)
+    extract: str = Field(min_length=1, max_length=2000)
+    url: str = Field(min_length=1, max_length=2048)
+    source_name: str = Field(default="Wikipedia", min_length=1, max_length=128)
+    relevance_score: Score01 | None = None
+
+
+class KnowledgeSourceResult(ContractBaseModel):
+    """Status and reference summaries from open encyclopedic knowledge retrieval."""
+
+    status: VerificationSourceStatus
+    status_reason: str | None = Field(default=None, max_length=500)
+    queries_searched: list[str] = Field(default_factory=list, max_length=5)
+    articles: list[KnowledgeArticle] = Field(default_factory=list, max_length=6)
+
+
+class EvidencePassage(ContractBaseModel):
+    """Chunked, BM25-ranked evidence passage with claim link and stance."""
+
+    id: str = Field(min_length=1, max_length=16)
+    source_type: EvidenceSourceType
+    provider: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=500)
+    snippet: str = Field(min_length=1, max_length=1000)
+    url: str | None = Field(default=None, max_length=2048)
+    publisher: str | None = Field(default=None, max_length=255)
+    published_at: str | None = Field(default=None, max_length=64)
+    relevance_score: Score01
+    stance: NewsStanceHint = "related"
+    matched_claim_index: NonNegativeInt | None = None
+    rating: str | None = Field(default=None, max_length=255)
+
+
+class ClaimVerificationItem(ContractBaseModel):
+    """Extracted check-worthy claim evaluated against ranked retrieved passages."""
+
+    claim_text: str = Field(min_length=1, max_length=1000)
+    check_worthiness: Score01
+    status: ClaimVerificationStatus = "unverified"
+    supporting_count: NonNegativeInt = 0
+    contradicting_count: NonNegativeInt = 0
+    related_count: NonNegativeInt = 0
+    evidence_ids: list[str] = Field(default_factory=list, max_length=12)
+    rationale: str = Field(min_length=1, max_length=600)
+
+
 class EvidenceVerificationResult(ContractBaseModel):
-    """Combined external evidence envelope attached without penalizing missing keys."""
+    """Combined external evidence and grounded RAG envelope."""
 
     schema_version: SemVerStr = SCHEMA_VERSION
     status: Literal["completed", "partial", "unavailable"]
     status_reason: str | None = Field(default=None, max_length=500)
     processing_ms: NonNegativeInt | None = None
+    cache_hit: bool = False
+    overall_verdict: EvidenceVerdict = "unverified"
+    evidence_confidence: Score01 | None = None
+    grounded_summary: str | None = Field(default=None, max_length=1500)
     fact_check: FactCheckSourceResult
     claimbuster: ClaimBusterSourceResult
     news_coverage: NewsVerificationSourceResult
+    knowledge_base: KnowledgeSourceResult | None = None
+    claims: list[ClaimVerificationItem] = Field(default_factory=list, max_length=5)
+    evidence_passages: list[EvidencePassage] = Field(default_factory=list, max_length=12)
 
 
 class UrlExtractionSummary(ContractBaseModel):

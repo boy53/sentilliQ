@@ -9,6 +9,7 @@ import {
   type AnalysisRequest,
   type AnalysisResponse,
   type ErrorResponse,
+  type EvidenceVerificationResult,
   type FusionResult,
   type GeolocationResult,
   type ModelMetadata,
@@ -260,10 +261,51 @@ describe("Unified TypeScript data contracts", () => {
       timestamp: "2026-11-27T10:00:01Z",
     };
 
+    const verificationSample: EvidenceVerificationResult = {
+      schema_version: SCHEMA_VERSION,
+      status: "completed",
+      status_reason: "Live RAG verification completed.",
+      processing_ms: 95,
+      cache_hit: false,
+      overall_verdict: "supported",
+      evidence_confidence: 0.79,
+      grounded_summary: "Retrieved sources corroborate claim ([E1]).",
+      fact_check: {
+        status: "unavailable",
+        status_reason: null,
+        queries_searched: [],
+        matches: [],
+      },
+      claimbuster: {
+        status: "unavailable",
+        status_reason: null,
+        max_score: null,
+        mean_score: null,
+        top_claims: [],
+      },
+      news_coverage: {
+        status: "available",
+        status_reason: "Ok",
+        provider: "gdelt",
+        query: "Geneva",
+        total_results: 1,
+        articles: [],
+      },
+      knowledge_base: {
+        status: "available",
+        status_reason: "Ok",
+        queries_searched: ["Geneva"],
+        articles: [],
+      },
+      claims: [],
+      evidence_passages: [],
+    };
+
     expect(request.input_type).toBe("text");
     expect(response.final_result?.overall_risk_score).toBe(0.25);
     expect(statusPayload.stage).toBe("processing_cv_ocr");
     expect(history.items).toHaveLength(1);
     expect(errorPayload.error.code).toBe("MODEL_UNAVAILABLE");
+    expect(verificationSample.overall_verdict).toBe("supported");
   });
 });

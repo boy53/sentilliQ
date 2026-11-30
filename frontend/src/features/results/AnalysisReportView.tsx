@@ -194,6 +194,15 @@ function resolveKeyFindingSource(
   if (lower.includes("cross-modal")) {
     return `Cross-modal (${formatModelOriginLabel(finalResult?.cross_modal?.model_meta, "Alignment check")})`;
   }
+  if (lower.includes("live rag verification")) {
+    return "Live RAG verification";
+  }
+  if (lower.includes("wikipedia reference")) {
+    return "Wikipedia reference RAG";
+  }
+  if (lower.includes("news cross-check")) {
+    return "Open-news cross-check";
+  }
   if (lower.includes("google fact check")) {
     return "Google Fact Check API";
   }
@@ -330,17 +339,24 @@ function buildReportLimitations(response: AnalysisResponse): string[] {
   }
   const verification = results.verification;
   if (verification) {
-    const missingSources = [
-      verification.fact_check.status === "unavailable"
-        ? "Google Fact Check"
-        : null,
-      verification.claimbuster.status === "unavailable" ? "ClaimBuster" : null,
-      verification.news_coverage.status === "unavailable" ? "NewsAPI" : null,
-    ].filter(Boolean);
-    if (missingSources.length > 0) {
+    if (verification.status === "unavailable") {
       notes.push(
-        `External verification source(s) unavailable (${missingSources.join(", ")}); numerical risk score was not penalized.`,
+        "External verification source(s) unavailable; numerical risk score was not penalized.",
       );
+    } else {
+      const erroredSources = [
+        verification.knowledge_base?.status === "error" ? "Wikipedia" : null,
+        verification.news_coverage.status === "error"
+          ? "News cross-check"
+          : null,
+        verification.fact_check.status === "error" ? "Google Fact Check" : null,
+        verification.claimbuster.status === "error" ? "ClaimBuster" : null,
+      ].filter(Boolean);
+      if (erroredSources.length > 0) {
+        notes.push(
+          `External verification source error (${erroredSources.join(", ")}); numerical risk score was not penalized.`,
+        );
+      }
     }
   }
   if (

@@ -356,11 +356,21 @@ def test_verification_service_graceful_missing_keys_toggles_and_mocked_apis() ->
                             ),
                         },
                         {
-                            "title": "Geneva bridge morning commuter service operates normally",
+                            "title": "Geneva bridge repairs underway after heavy rain collapse",
                             "source": {"name": "Alpine Wire"},
                             "url": "https://wire.example/geneva-bridge-service",
                             "publishedAt": "2026-11-29T09:00:00Z",
-                            "description": "Geneva transit bridge inspection completed smoothly.",
+                            "description": (
+                                "Heavy rain caused structural collapse along "
+                                "the Geneva bridge span."
+                            ),
+                        },
+                        {
+                            "title": "Geneva bridge morning commuter service operates normally",
+                            "source": {"name": "City Bulletin"},
+                            "url": "https://bulletin.example/geneva-open",
+                            "publishedAt": "2026-11-29T09:30:00Z",
+                            "description": "Commuter rail bridge stays open across Geneva.",
                         },
                     ],
                 },
@@ -392,6 +402,12 @@ def test_verification_service_graceful_missing_keys_toggles_and_mocked_apis() ->
     assert live_res.news_coverage.status == "available"
     assert live_res.news_coverage.articles[0].stance_hint == "contradicting"
     assert live_res.news_coverage.articles[1].stance_hint == "corroborating"
+    assert live_res.news_coverage.articles[2].stance_hint == "contradicting"
+    assert live_res.overall_verdict == "contested"
+    assert live_res.evidence_passages
+    assert live_res.evidence_passages[0].id == "E1"
+    assert live_res.grounded_summary is not None
+    assert live_res.claims and live_res.claims[0].status == "contested"
 
     # 3. Error isolation + toggle disabling without leaking secrets
     def _error_handler(request: httpx.Request) -> httpx.Response:
@@ -602,3 +618,221 @@ def test_analyze_url_endpoint_end_to_end_persistence_errors_and_cache(tmp_path: 
             assert cached_resp.json()["analysis_id"] == str(aid)
     finally:
         dispose_engine()
+
+
+def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
+    """Keyless Wikipedia + GDELT work out of the box, fallback to RSS on 429, and cache hits."""
+    from app.services.verification_service import build_verification_key_findings
+
+    calls: list[str] = []
+    mode = {"gdelt_status": 200, "rss_malicious": False}
+
+    def _rag_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        if "en.wikipedia.org" in request.url.host:
+            return httpx.Response(
+                200,
+                json={
+                    "query": {
+                        "pages": [
+                            {
+                                "index": 1,
+                                "title": "Pont du Mont-Blanc",
+                                "canonicalurl": "https://en.wikipedia.org/wiki/Pont_du_Mont-Blanc",
+                                "extract": (
+                                    "The Pont du Mont-Blanc spans Lake Geneva at the outlet "
+                                    "of the Rhone river in central Geneva. "
+                                    "It serves daily municipal bus, bicycle, and "
+                                    "pedestrian transit."
+                                ),
+                            }
+                        ]
+                    }
+                },
+            )
+        if "api.gdeltproject.org" in request.url.host:
+            if mode["gdelt_status"] != 200:
+                return httpx.Response(mode["gdelt_status"], text="Rate limit")
+            return httpx.Response(
+                200,
+                json={
+                    "articles": [
+                        {
+                            "url": "https://swissinfo.ch/geneva-transit-update",
+                            "title": "Geneva bridge morning commuter service operates normally",
+                            "seendate": "20261130T091500Z",
+                            "domain": "swissinfo.ch",
+                            "language": "English",
+                        }
+                    ]
+                },
+            )
+        if "news.google.com" in request.url.host:
+            if mode["rss_malicious"]:
+                return httpx.Response(
+                    200,
+                    text=(
+                        '<?xml version="1.0"?>'
+                        '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+                        "<rss><channel></channel></rss>"
+                    ),
+                )
+            return httpx.Response(
+                200,
+                text=(
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    "<rss><channel>"
+                    "<item>"
+                    "<title>Officials confirm Geneva bridge claim is not false after storm</title>"
+                    "<link>https://reuters.example/geneva-storm</link>"
+                    '<source url="https://reuters.example">Reuters Example</source>'
+                    "<pubDate>Mon, 30 Nov 2026 10:30:00 GMT</pubDate>"
+                    "<description>&lt;p&gt;Inspectors documented partial span "
+                    "damage.&lt;/p&gt;</description>"
+                    "</item>"
+                    "</channel></rss>"
+                ),
+            )
+        return httpx.Response(404)
+
+    svc = EvidenceVerificationService(
+        enable_wikipedia_rag=True,
+        enable_open_news_rag=True,
+        cache_ttl_seconds=300,
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(_rag_handler)),
+    )
+
+    first = svc.verify(
+        text=(
+            "Welcome to our newsletter. The Mont-Blanc bridge in Geneva collapsed overnight "
+            "after heavy rain on November 30."
+        ),
+        entities=[
+            NamedEntity(
+                text="Geneva",
+                label="GPE",
+                start_char=52,
+                end_char=58,
+                source="user_text",
+                is_geographic=True,
+                location_entity_type=LocationEntityType.GPE,
+            )
+        ],
+    )
+    assert first.status == "completed"
+    assert first.cache_hit is False
+    assert first.knowledge_base is not None
+    assert first.knowledge_base.status == "available"
+    assert first.knowledge_base.articles[0].title == "Pont du Mont-Blanc"
+    assert first.news_coverage.status == "available"
+    assert first.news_coverage.provider == "gdelt"
+    assert first.news_coverage.articles[0].published_at == "2026-11-30T09:15:00Z"
+    assert first.overall_verdict == "refuted"
+    assert first.evidence_passages and first.evidence_passages[0].id == "E1"
+    assert first.grounded_summary is not None and "[E1]" in first.grounded_summary
+    assert any("Live RAG verification" in line for line in build_verification_key_findings(first))
+
+    # Second identical call must serve from TTL cache without extra HTTP calls.
+    calls_before_cache = len(calls)
+    second = svc.verify(
+        text=(
+            "Welcome to our newsletter. The Mont-Blanc bridge in Geneva collapsed overnight "
+            "after heavy rain on November 30."
+        ),
+        entities=[
+            NamedEntity(
+                text="Geneva",
+                label="GPE",
+                start_char=52,
+                end_char=58,
+                source="user_text",
+                is_geographic=True,
+                location_entity_type=LocationEntityType.GPE,
+            )
+        ],
+    )
+    assert second.cache_hit is True
+    assert len(calls) == calls_before_cache
+
+    # Rate-limited GDELT triggers Google News RSS fallback cleanly.
+    mode["gdelt_status"] = 429
+    rss_res = svc.verify(
+        text="Heavy rain triggered temporary lane closures near Lake Geneva today."
+    )
+    assert rss_res.status == "completed"
+    assert rss_res.news_coverage.provider == "google_news_rss"
+    assert rss_res.news_coverage.articles[0].source_name == "Reuters Example"
+    assert rss_res.news_coverage.articles[0].stance_hint != "contradicting"
+
+    # Malicious XML DTD / ENTITY declarations in RSS feed are rejected safely.
+    mode["rss_malicious"] = True
+    dtd_res = svc.verify(
+        text="Geneva municipal crews inspected Lake Geneva bridge guardrails this week."
+    )
+    assert dtd_res.news_coverage.status == "error"
+    assert "DTD/ENTITY" in (dtd_res.news_coverage.status_reason or "")
+    assert dtd_res.status == "partial"
+
+
+def test_rag_claim_extraction_bm25_and_mmr_dedup() -> None:
+    """Claim prioritization favors factual assertions and MMR suppresses duplicate snippets."""
+    from app.services.rag_retrieval import (
+        RawCandidatePassage,
+        classify_stance,
+        extract_prioritized_claims,
+        rerank_evidence_passages,
+    )
+
+    claims = extract_prioritized_claims(
+        "Subscribe to our newsletter for daily updates! What do you think? "
+        "The World Health Organization approved the new malaria vaccine in 2024.",
+        limit=2,
+    )
+    assert claims[0][0].startswith("The World Health Organization approved")
+    assert claims[0][1] > claims[1][1]
+
+    # Negation guard: "not false" should not flip to "contradicting".
+    assert (
+        classify_stance(
+            "Geneva ministry report announced vaccine rollout in 2024",
+            "Fact-check review confirms Geneva ministry report is not false.",
+        )
+        == "corroborating"
+    )
+
+    passages = rerank_evidence_passages(
+        claims,
+        [
+            RawCandidatePassage(
+                source_type="news",
+                provider="Wire A",
+                title="WHO approves malaria vaccine rollout across 14 countries in 2024",
+                snippet="The World Health Organization approved a broad vaccine rollout in 2024.",
+                url="https://wire-a.example/1",
+                publisher="Wire A",
+                published_at="2026-01-01T00:00:00Z",
+            ),
+            RawCandidatePassage(
+                source_type="news",
+                provider="Wire B",
+                title="WHO approves malaria vaccine rollout across 14 countries in 2024",
+                snippet="The World Health Organization approved a broad vaccine rollout in 2024.",
+                url="https://wire-b.example/2",
+                publisher="Wire B",
+                published_at="2026-01-01T01:00:00Z",
+            ),
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="Malaria vaccine history",
+                snippet="RTS,S and R21 vaccines reduce severe malaria cases in children.",
+                url="https://en.wikipedia.org/wiki/Malaria_vaccine",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+        ],
+    )
+    # Near-duplicate wire headlines are deduplicated by MMR while preserving diverse sources.
+    assert len(passages) == 2
+    assert passages[0].id == "E1"
+    assert passages[0].relevance_score >= passages[1].relevance_score

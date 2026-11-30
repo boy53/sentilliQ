@@ -810,4 +810,162 @@ describe("Application workflows and pages", () => {
     expect(articleLink).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.getByText("Corroborating")).toBeInTheDocument();
   });
+
+  it("renders full RAG grounded synthesis, claims, BM25 passages, and Wikipedia without false missing-key warnings", async () => {
+    const ragResponse = buildSampleResponse({
+      analysis_id: "bbbbbbbb-1111-4222-8333-444444444444",
+      input_type: "text",
+      status: "completed",
+      results: {
+        ...buildSampleResponse().results,
+        verification: {
+          schema_version: SCHEMA_VERSION,
+          status: "completed",
+          status_reason:
+            "Live RAG verification completed across Wikipedia RAG, News cross-check.",
+          processing_ms: 145,
+          cache_hit: true,
+          overall_verdict: "refuted",
+          evidence_confidence: 0.84,
+          grounded_summary:
+            "Retrieved sources refute or contradict the primary claim(s) across 2 ranked passage(s) from Wikipedia, GDELT News ([E1], [E2]).",
+          fact_check: {
+            status: "unavailable",
+            status_reason:
+              "Optional GOOGLE_FACT_CHECK_API_KEY is not configured.",
+            queries_searched: [],
+            matches: [],
+          },
+          claimbuster: {
+            status: "unavailable",
+            status_reason:
+              "ClaimBuster API key not configured; built-in claim extractor used instead.",
+            max_score: null,
+            mean_score: null,
+            top_claims: [],
+          },
+          news_coverage: {
+            status: "available",
+            status_reason: "Retrieved 1 open-web news article(s) via GDELT.",
+            provider: "gdelt",
+            query: "Geneva bridge",
+            total_results: 1,
+            articles: [
+              {
+                title:
+                  "Geneva commuter rail bridge operates normally after inspection",
+                source_name: "swissinfo.ch",
+                author: null,
+                url: "https://swissinfo.ch/geneva-bridge-open",
+                published_at: "2026-11-30T10:00:00Z",
+                description: null,
+                stance_hint: "contradicting",
+                relevance_score: 0.88,
+              },
+            ],
+          },
+          knowledge_base: {
+            status: "available",
+            status_reason: "Retrieved 1 Wikipedia reference summary page(s).",
+            queries_searched: ["Geneva bridges"],
+            articles: [
+              {
+                title: "Mont Blanc Bridge",
+                extract:
+                  "Mont Blanc Bridge spans the Rhone in central Geneva and carries daily commuter traffic.",
+                url: "https://en.wikipedia.org/wiki/Mont_Blanc_Bridge",
+                source_name: "Wikipedia",
+                relevance_score: 0.72,
+              },
+            ],
+          },
+          claims: [
+            {
+              claim_text:
+                "The central Geneva bridge collapsed overnight after heavy rain.",
+              check_worthiness: 0.89,
+              status: "refuted",
+              supporting_count: 0,
+              contradicting_count: 1,
+              related_count: 1,
+              evidence_ids: ["E1", "E2"],
+              rationale:
+                "Contradicted by retrieved evidence ([E1]); no corroborating sources matched.",
+            },
+          ],
+          evidence_passages: [
+            {
+              id: "E1",
+              source_type: "news",
+              provider: "GDELT News",
+              title:
+                "Geneva commuter rail bridge operates normally after inspection",
+              snippet:
+                "Geneva commuter rail bridge operates normally after inspection",
+              url: "https://swissinfo.ch/geneva-bridge-open",
+              publisher: "swissinfo.ch",
+              published_at: "2026-11-30T10:00:00Z",
+              relevance_score: 0.88,
+              stance: "contradicting",
+              matched_claim_index: 0,
+              rating: null,
+            },
+            {
+              id: "E2",
+              source_type: "wikipedia",
+              provider: "Wikipedia",
+              title: "Mont Blanc Bridge",
+              snippet:
+                "Mont Blanc Bridge spans the Rhone in central Geneva and carries daily commuter traffic.",
+              url: "https://en.wikipedia.org/wiki/Mont_Blanc_Bridge",
+              publisher: "Wikipedia",
+              published_at: null,
+              relevance_score: 0.72,
+              stance: "related",
+              matched_claim_index: 0,
+              rating: null,
+            },
+          ],
+        },
+      },
+    });
+    vi.spyOn(analysisService, "getAnalysis").mockResolvedValue(ragResponse);
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/results/bbbbbbbb-1111-4222-8333-444444444444"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    expect(
+      await screen.findByText("Evidence-grounded synthesis"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Contradicted / Refuted")).toBeInTheDocument();
+    expect(screen.getByText("Cached")).toBeInTheDocument();
+    expect(screen.getByText("Extracted claims (1)")).toBeInTheDocument();
+    expect(screen.getByText("Check-worthy 89.0%")).toBeInTheDocument();
+    expect(
+      screen.getByText("Ranked evidence passages (2)"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("[E1]").length).toBeGreaterThanOrEqual(1);
+    const passageLinks = screen.getAllByRole("link", {
+      name: /Geneva commuter rail bridge operates normally/i,
+    });
+    expect(passageLinks.length).toBeGreaterThanOrEqual(1);
+    expect(passageLinks[0]).toHaveAttribute(
+      "href",
+      "https://swissinfo.ch/geneva-bridge-open",
+    );
+    expect(
+      screen.queryByText(/GOOGLE_FACT_CHECK_API_KEY/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/External verification source\(s\) unavailable/i),
+    ).not.toBeInTheDocument();
+  });
 });
