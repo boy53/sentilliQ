@@ -152,7 +152,7 @@ export function TextAnalysisFeature() {
                 rows={9}
                 disabled={submitting}
                 placeholder="Paste text here"
-                className="w-full rounded-lg border border-slate-200 bg-white p-3.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white p-3.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span
@@ -188,7 +188,7 @@ export function TextAnalysisFeature() {
                   onChange={(e) => setSourceContext(e.target.value)}
                   disabled={submitting}
                   placeholder="Publication, URL, or context note"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
                 />
               </div>
 
@@ -199,7 +199,7 @@ export function TextAnalysisFeature() {
                     checked={skipCache}
                     onChange={(e) => setSkipCache(e.target.checked)}
                     disabled={submitting}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-700 dark:text-slate-100"
                   />
                   Re-run even if analyzed before
                 </label>
@@ -287,7 +287,7 @@ export function TextAnalysisFeature() {
             </div>
             <Link
               to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
             >
               Open full results report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

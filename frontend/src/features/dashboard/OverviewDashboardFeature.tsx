@@ -326,7 +326,7 @@ export function OverviewDashboardFeature() {
             id: "text",
             label: "Text",
             count: data.text,
-            tone: "indigo",
+            tone: "teal",
           },
           {
             id: "image",
@@ -401,7 +401,7 @@ export function OverviewDashboardFeature() {
                   id: "unscored",
                   label: "Not scored",
                   count: data.classificationCounts.unscored,
-                  tone: "indigo" as const,
+                  tone: "teal" as const,
                 },
               ]
             : []),
@@ -600,7 +600,7 @@ export function OverviewDashboardFeature() {
         <div className="flex flex-wrap gap-2">
           <Link
             to="/analyze/text"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-500"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             Analyze text
@@ -876,7 +876,7 @@ export function OverviewDashboardFeature() {
           </div>
           <Link
             to="/history"
-            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+            className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
           >
             All history
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -917,7 +917,7 @@ export function OverviewDashboardFeature() {
                     </div>
                     <Link
                       to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                      className="block truncate text-sm font-medium text-slate-900 hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
+                      className="block truncate text-sm font-medium text-slate-900 hover:text-sky-700 dark:text-slate-100 dark:hover:text-sky-400"
                     >
                       {item.title_or_snippet || item.analysis_id}
                     </Link>
@@ -935,7 +935,7 @@ export function OverviewDashboardFeature() {
                     </span>
                     <Link
                       to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                      className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      className="font-medium text-sky-700 hover:underline dark:text-sky-400"
                     >
                       Open
                     </Link>

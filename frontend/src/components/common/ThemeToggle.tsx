@@ -35,7 +35,7 @@ export function ThemeToggle({ className }: { className?: string }) {
             onClick={() => setTheme(mode)}
             className={cn(
               "inline-flex h-7 w-7 items-center justify-center rounded text-xs transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:focus-visible:ring-slate-400",
               active
                 ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100",

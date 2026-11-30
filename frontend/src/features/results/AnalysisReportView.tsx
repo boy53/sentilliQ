@@ -71,11 +71,11 @@ const MODALITY_LABELS: Record<ModalityName, string> = {
 };
 
 const WEIGHT_TONES: Record<ModalityName, ModalityWeightSegment["tone"]> = {
-  nlp: "indigo",
+  nlp: "teal",
   vision: "sky",
   ocr: "amber",
   geolocation: "emerald",
-  cross_modal: "indigo",
+  cross_modal: "slate",
 };
 
 const GEO_PROVIDER_LABELS: Record<GeocoderProvider, string> = {
@@ -1091,7 +1091,7 @@ export function AnalysisReportView({
                         )!}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                        className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
                       >
                         View ELA heatmap
                       </a>
@@ -1351,7 +1351,7 @@ export function AnalysisReportView({
                   </span>
                   <Link
                     to={`/map?analysisId=${encodeURIComponent(response.analysis_id)}`}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
                   >
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     View on geographical dashboard

@@ -1,7 +1,7 @@
 import { BaseMapViewport } from "../../components/map/BaseMapViewport";
 
 const LEGEND_ITEMS = [
-  { label: "Text", dotClass: "bg-indigo-500" },
+  { label: "Text", dotClass: "bg-teal-600" },
   { label: "OCR", dotClass: "bg-amber-500" },
   { label: "Photo GPS", dotClass: "bg-emerald-500" },
 ] as const;

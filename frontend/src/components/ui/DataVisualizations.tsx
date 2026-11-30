@@ -120,7 +120,7 @@ export function ConfidenceGauge({
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
-            className="stroke-indigo-500 transition-[stroke-dashoffset] duration-300"
+            className="stroke-teal-600 transition-[stroke-dashoffset] duration-300 dark:stroke-teal-400"
           />
         )}
         <text
@@ -208,11 +208,10 @@ export function RiskSpectrumBar({
   );
 }
 
-export type ChartTone =
-  "indigo" | "sky" | "amber" | "emerald" | "rose" | "slate";
+export type ChartTone = "teal" | "sky" | "amber" | "emerald" | "rose" | "slate";
 
 const TONE_BG_CLASSES: Record<ChartTone, string> = {
-  indigo: "bg-indigo-500",
+  teal: "bg-teal-600",
   sky: "bg-sky-500",
   amber: "bg-amber-500",
   emerald: "bg-emerald-500",
@@ -221,7 +220,7 @@ const TONE_BG_CLASSES: Record<ChartTone, string> = {
 };
 
 const TONE_STROKE_CLASSES: Record<ChartTone, string> = {
-  indigo: "stroke-indigo-500",
+  teal: "stroke-teal-600",
   sky: "stroke-sky-500",
   amber: "stroke-amber-500",
   emerald: "stroke-emerald-500",
@@ -272,7 +271,7 @@ export function DistributionBarList({
         const safeCount = Math.max(0, item.count);
         const pct = total > 0 ? Math.min(100, (safeCount / total) * 100) : 0;
         const roundedPct = Math.round(pct);
-        const tone = item.tone ?? "indigo";
+        const tone = item.tone ?? "teal";
         const valueText = `${safeCount} of ${total} (${pct.toFixed(1)}%)`;
 
         return (
@@ -382,7 +381,7 @@ export function DonutChart({
             const dashLength = fraction * circumference;
             const dashOffset = -cumulativeFraction * circumference;
             cumulativeFraction += fraction;
-            const tone = segment.tone ?? "indigo";
+            const tone = segment.tone ?? "teal";
             return (
               <circle
                 key={segment.id}
@@ -504,7 +503,7 @@ export function ActivityTimelineChart({
                     )}
                     {otherCount > 0 && (
                       <div
-                        className="w-full bg-indigo-500"
+                        className="w-full bg-sky-500"
                         style={{
                           height: `${(otherCount / bucket.total) * 100}%`,
                         }}
@@ -606,7 +605,7 @@ export function ModuleConfidenceBar({
                 : clamped >= 0.8
                   ? "bg-emerald-500"
                   : clamped >= 0.5
-                    ? "bg-indigo-500"
+                    ? "bg-sky-500"
                     : "bg-amber-500",
             )}
             style={{ width: `${percent}%` }}
@@ -621,17 +620,18 @@ export interface ModalityWeightSegment {
   modality: string;
   weight: number;
   active?: boolean;
-  tone?: "indigo" | "sky" | "amber" | "emerald";
+  tone?: "teal" | "sky" | "amber" | "emerald" | "slate";
 }
 
 const SEGMENT_TONES: Record<
   NonNullable<ModalityWeightSegment["tone"]>,
   string
 > = {
-  indigo: "bg-indigo-500",
+  teal: "bg-teal-600",
   sky: "bg-sky-500",
   amber: "bg-amber-500",
   emerald: "bg-emerald-500",
+  slate: "bg-slate-400",
 };
 
 export function ModalityWeightBar({
@@ -665,7 +665,7 @@ export function ModalityWeightBar({
         {total > 0 &&
           items.map((item) => {
             const widthPct = (Math.max(0, item.weight) / total) * 100;
-            const tone = item.tone ?? "indigo";
+            const tone = item.tone ?? "teal";
             return (
               <div
                 key={item.modality}
@@ -683,7 +683,7 @@ export function ModalityWeightBar({
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
         {items.map((item) => {
-          const tone = item.tone ?? "indigo";
+          const tone = item.tone ?? "teal";
           return (
             <span
               key={item.modality}

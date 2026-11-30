@@ -218,7 +218,7 @@ export function ImageAnalysisFeature() {
               className={cn(
                 "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors",
                 isDragging
-                  ? "border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20"
+                  ? "border-slate-500 bg-slate-100/70 dark:border-slate-400 dark:bg-slate-900/60"
                   : "border-slate-300 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-950/50",
               )}
             >
@@ -319,7 +319,7 @@ export function ImageAnalysisFeature() {
                     setInputType(e.target.value as ImageInputSubtype)
                   }
                   disabled={submitting}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
                 >
                   <option value="image">Photograph / image</option>
                   <option value="meme">Meme</option>
@@ -357,7 +357,7 @@ export function ImageAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Post caption or claim"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
                 />
               </div>
 
@@ -391,7 +391,7 @@ export function ImageAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Where the image appeared"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
                 />
               </div>
             </div>
@@ -402,7 +402,7 @@ export function ImageAnalysisFeature() {
                 checked={skipCache}
                 onChange={(e) => setSkipCache(e.target.checked)}
                 disabled={submitting}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-700 dark:text-slate-100"
               />
               Re-run even if analyzed before
             </label>
@@ -488,7 +488,7 @@ export function ImageAnalysisFeature() {
             </div>
             <Link
               to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
             >
               Open full results report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

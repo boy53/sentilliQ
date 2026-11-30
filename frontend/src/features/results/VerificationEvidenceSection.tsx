@@ -78,7 +78,10 @@ export function VerificationEvidenceSection({
           <CardHeader>
             <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
-                <Globe className="h-4 w-4 text-indigo-500" aria-hidden="true" />
+                <Globe
+                  className="h-4 w-4 text-teal-600 dark:text-teal-400"
+                  aria-hidden="true"
+                />
                 Fetched webpage article
               </CardTitle>
               <CardDescription>
@@ -99,7 +102,7 @@ export function VerificationEvidenceSection({
                       href={safeSubmittedUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                      className="inline-flex items-center gap-1 text-sky-700 hover:underline dark:text-sky-400"
                     >
                       <span className="truncate">
                         {urlExtraction.page_title || urlExtraction.final_url}
@@ -145,7 +148,7 @@ export function VerificationEvidenceSection({
             <div>
               <CardTitle className="flex items-center gap-2">
                 <ShieldCheck
-                  className="h-4 w-4 text-indigo-500"
+                  className="h-4 w-4 text-teal-600 dark:text-teal-400"
                   aria-hidden="true"
                 />
                 Fact-check and news verification
@@ -220,7 +223,7 @@ export function VerificationEvidenceSection({
                               href={safeUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                              className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
                             >
                               {match.title || "Read fact-check"}
                               <ExternalLink
@@ -333,7 +336,7 @@ export function VerificationEvidenceSection({
                                 href={safeUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                                className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
                               >
                                 <span>{article.title}</span>
                                 <ExternalLink

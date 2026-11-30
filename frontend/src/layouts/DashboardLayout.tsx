@@ -19,7 +19,7 @@ export function DashboardLayout() {
       <div className="flex min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <a
           href="#main-content"
-          className="sr-only z-50 rounded-md bg-indigo-600 px-3 py-2 text-xs font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+          className="sr-only z-50 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-slate-100 dark:text-slate-900"
         >
           Skip to main content
         </a>

@@ -13,7 +13,7 @@ const STATE_PRESENTATION: Record<
   { dotClass: string; label: string }
 > = {
   checking: {
-    dotClass: "bg-slate-400 animate-pulse",
+    dotClass: "bg-slate-400",
     label: "Checking",
   },
   online: { dotClass: "bg-emerald-500", label: "Connected" },

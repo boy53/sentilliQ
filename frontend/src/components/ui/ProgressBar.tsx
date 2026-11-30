@@ -37,8 +37,8 @@ export function ProgressBar({
       >
         <div
           className={cn(
-            "h-full rounded-full bg-indigo-600 transition-all duration-200",
-            indeterminate && "w-1/2 animate-pulse",
+            "h-full rounded-full bg-slate-900 transition-all duration-200 dark:bg-slate-100",
+            indeterminate && "w-1/2",
           )}
           style={indeterminate ? undefined : { width: `${clamped}%` }}
         />

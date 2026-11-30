@@ -215,7 +215,7 @@ describe("Reusable UI primitives, theme switcher, and utilities", () => {
       <div>
         <DistributionBarList
           items={[
-            { id: "text", label: "Text", count: 3, tone: "indigo" },
+            { id: "text", label: "Text", count: 3, tone: "teal" },
             { id: "image", label: "Image", count: 1, tone: "sky" },
           ]}
           total={4}
@@ -223,7 +223,7 @@ describe("Reusable UI primitives, theme switcher, and utilities", () => {
         />
         <DonutChart
           segments={[
-            { id: "text", label: "Text", count: 3, tone: "indigo" },
+            { id: "text", label: "Text", count: 3, tone: "teal" },
             { id: "image", label: "Image", count: 1, tone: "sky" },
           ]}
           total={4}

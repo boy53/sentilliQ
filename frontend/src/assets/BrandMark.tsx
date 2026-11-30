@@ -15,23 +15,28 @@ export function BrandMark({ className, size = 34 }: BrandMarkProps) {
       aria-hidden="true"
       className={cn("shrink-0", className)}
     >
-      <rect width="36" height="36" rx="9" className="fill-indigo-600" />
+      <rect
+        width="36"
+        height="36"
+        rx="9"
+        className="fill-slate-900 dark:fill-slate-800"
+      />
       <path
         d="M18 7.5L26.5 12.25V21.75L18 26.5L9.5 21.75V12.25L18 7.5Z"
-        className="stroke-indigo-100/90"
+        className="stroke-slate-200/90"
         strokeWidth="1.75"
         strokeLinejoin="round"
       />
       <path
         d="M18 17L18 8.5M18 17L25.5 21.25M18 17L10.5 21.25"
-        className="stroke-indigo-200/75"
+        className="stroke-slate-400/80"
         strokeWidth="1.25"
         strokeLinecap="round"
       />
       <circle cx="18" cy="17" r="3" className="fill-white" />
-      <circle cx="18" cy="7.5" r="2" className="fill-indigo-200" />
-      <circle cx="26.5" cy="21.75" r="2" className="fill-indigo-200" />
-      <circle cx="9.5" cy="21.75" r="2" className="fill-indigo-200" />
+      <circle cx="18" cy="7.5" r="2" className="fill-teal-400" />
+      <circle cx="26.5" cy="21.75" r="2" className="fill-teal-400" />
+      <circle cx="9.5" cy="21.75" r="2" className="fill-teal-400" />
     </svg>
   );
 }

@@ -24,7 +24,7 @@ const PIPELINES = [
 ] as const;
 
 const DEFAULT_WEIGHTS: ModalityWeightSegment[] = [
-  { modality: "NLP", weight: 0.5, active: true, tone: "indigo" },
+  { modality: "NLP", weight: 0.5, active: true, tone: "teal" },
   { modality: "Vision", weight: 0.35, active: true, tone: "sky" },
   { modality: "OCR", weight: 0.15, active: true, tone: "amber" },
 ];
