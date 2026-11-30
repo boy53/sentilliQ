@@ -58,6 +58,31 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             "warmup_on_startup": active_settings.warmup_on_startup,
         },
     )
+    reg_path = active_settings.resolve_repo_path(active_settings.model_registry_path)
+    if active_settings.auto_download_models:
+        from ai.base.fetch import ensure_registered_models
+
+        ensure_registered_models(
+            reg_path,
+            hf_repo_id=active_settings.nlp_model_hf_repo,
+            hf_token=(
+                active_settings.hf_token.get_secret_value()
+                if active_settings.hf_token is not None
+                else None
+            ),
+            weights_url=(
+                active_settings.nlp_model_weights_url.get_secret_value()
+                if active_settings.nlp_model_weights_url is not None
+                else None
+            ),
+            strict=active_settings.app_env == "production",
+        )
+    elif active_settings.verify_model_checksums_on_startup:
+        from ai.base.fetch import verify_present_models
+        from ai.base.registry import ModelRegistry
+
+        verify_present_models(ModelRegistry.load(reg_path))
+
     if active_settings.warmup_on_startup and "pytest" not in sys.modules:
         from threading import Thread
 

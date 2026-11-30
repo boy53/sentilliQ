@@ -95,6 +95,14 @@ class Settings(BaseSettings):
     db_echo: bool = False
     media_storage_dir: str = "./storage/media"
     model_registry_path: str = "./model_artifacts/registry.yaml"
+    nlp_model_hf_repo: str | None = None
+    hf_token: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"),
+    )
+    nlp_model_weights_url: SecretStr | None = None
+    auto_download_models: bool = False
+    verify_model_checksums_on_startup: bool = True
 
     geocoder_user_agent: str = "multimodal-misinfo-fyp/0.1.0"
     geocoder_rate_limit_seconds: float = Field(default=1.1, ge=0.0)
