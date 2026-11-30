@@ -11,7 +11,7 @@ import { DEFAULT_AI_DISCLAIMER } from "../types";
 const MODULE_ROWS = [
   {
     name: "NLP",
-    role: "Looks for fake-news language, bias and sensational wording, and finds named places and people.",
+    role: "Assesses text credibility signals and extracts named places and people (media-bias and loaded-language classifiers are currently unavailable).",
   },
   {
     name: "Vision",

@@ -832,7 +832,7 @@ export function AnalysisReportView({
                   </div>
                 )}
 
-                {results.nlp.bias && (
+                {results.nlp.bias ? (
                   <div className="space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-medium text-slate-700 dark:text-slate-300">
@@ -870,14 +870,30 @@ export function AnalysisReportView({
                       ]}
                     />
                   </div>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Media bias framing:{" "}
+                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                      Unavailable
+                    </span>{" "}
+                    (no media-bias model registered).
+                  </p>
                 )}
 
-                {results.nlp.sensationalism_score !== null && (
+                {results.nlp.sensationalism_score !== null ? (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Sensationalism score:{" "}
                     <span className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
                       {formatScorePercent(results.nlp.sensationalism_score)}
                     </span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Loaded language / sensationalism:{" "}
+                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                      Unavailable
+                    </span>{" "}
+                    (no loaded-language model registered).
                   </p>
                 )}
 

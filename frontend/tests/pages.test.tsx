@@ -615,6 +615,12 @@ describe("Application workflows and pages", () => {
       screen.getByText("Extracted geographical entities"),
     ).toBeInTheDocument();
     expect(screen.getByText(/NLP model not loaded/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/no media-bias model registered/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/no loaded-language model registered/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Vision model not loaded/i)).toBeInTheDocument();
     expect(screen.getByText(/OCR not available/i)).toBeInTheDocument();
     expect(screen.getByText("Limitations")).toBeInTheDocument();
