@@ -3,9 +3,9 @@
 from pathlib import Path
 
 import pytest
+from app.core.config import REPO_ROOT, Settings
 from pydantic import ValidationError
 
-from app.core.config import REPO_ROOT, Settings
 from shared.constants import (
     MAX_IMAGE_SIZE_BYTES,
     MAX_VIDEO_DURATION_SECONDS,

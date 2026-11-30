@@ -418,13 +418,24 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_cli_registry_path(raw_path: Path) -> Path:
+    candidate = Path(raw_path)
+    if candidate.is_absolute() or candidate.exists():
+        return candidate.resolve()
+    repo_relative = Path(__file__).resolve().parents[2] / candidate
+    if repo_relative.exists():
+        return repo_relative.resolve()
+    return candidate.resolve()
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for fetching and verifying registered model weights."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = _build_parser().parse_args(argv)
+    registry_path = _resolve_cli_registry_path(args.registry)
     try:
         outcomes = ensure_registered_models(
-            args.registry,
+            registry_path,
             hf_repo_id=args.hf_repo,
             weights_url=args.weights_url,
             strict=args.strict,

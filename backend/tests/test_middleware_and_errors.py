@@ -3,15 +3,15 @@
 from typing import Annotated
 
 import pytest
-from fastapi import Depends
-from fastapi.testclient import TestClient
-from pydantic import BaseModel
-
 from app.core.config import Settings
 from app.core.exceptions import NotFoundError, PayloadTooLargeError
 from app.dependencies import RequestIDDep, validate_image_upload, validate_video_upload
 from app.main import create_app
 from app.schemas.errors import ErrorCode, ErrorResponse
+from fastapi import Depends
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
 from shared.exceptions import InputValidationError, MediaValidationError, ServiceUnavailableError
 
 

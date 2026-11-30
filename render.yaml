@@ -14,7 +14,7 @@ services:
       - key: CORS_ORIGINS
         value: '["https://sentilliq.netlify.app"]'
       - key: MODEL_REGISTRY_PATH
-        value: ../model_artifacts/registry.yaml
+        value: ./model_artifacts/registry.yaml
       - key: NLP_MODEL_HF_REPO
         sync: false
       - key: HF_TOKEN
