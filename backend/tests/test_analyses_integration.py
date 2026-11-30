@@ -795,3 +795,70 @@ def test_step5_input_validation_guards(tmp_path: Path) -> None:
     finally:
         app.dependency_overrides.clear()
         dispose_engine()
+
+
+def test_step6_analysis_logs_exclude_user_text_and_media_contents(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Logs record request_id, verdict, confidence, and latency without raw user text or media."""
+    import json
+
+    app, _ = _setup_test_app(tmp_path)
+    app.dependency_overrides[get_nlp_service] = lambda: _StubNLP(risk_score=0.25)
+    app.dependency_overrides[get_vision_service] = lambda: _StubVision()
+    app.dependency_overrides[get_ocr_service] = lambda: _StubOCR("OCR_SECRET_TOKEN_XYZ")
+    app.dependency_overrides[get_geolocation_service] = lambda: _StubGeo()
+    from ai.fusion.inference.service import FusionService
+
+    app.dependency_overrides[get_fusion_service] = lambda: FusionService()
+
+    secret_phrase = "CONFIDENTIAL_USER_CLAIM_DO_NOT_LOG_987654"
+    submitted_text = (
+        f"{secret_phrase} municipal officials in Geneva confirmed routine pipeline inspection "
+        "across three public districts yesterday afternoon without any service disruption."
+    )
+    capsys.readouterr()
+    try:
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/v1/analyze/text",
+                json={"text": submitted_text, "source_context": "SECRET_SOURCE_TAG"},
+            )
+            assert resp.status_code == 200
+            img_resp = client.post(
+                "/api/v1/analyze/image",
+                files={
+                    "file": (
+                        "SECRET_FILENAME_TOKEN.jpg",
+                        _make_jpeg_bytes(with_exif_gps=False),
+                        "image/jpeg",
+                    )
+                },
+            )
+            assert img_resp.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+        dispose_engine()
+
+    captured = capsys.readouterr()
+    stdout_text = captured.out
+    json_records = []
+    for line in stdout_text.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            json_records.append(json.loads(line))
+
+    summary_records = [r for r in json_records if r.get("message") == "Analysis completed"]
+    assert len(summary_records) == 2
+    for rec in summary_records:
+        assert rec.get("request_id") not in (None, "-")
+        assert rec.get("verdict") is not None
+        assert rec.get("confidence") is not None
+        assert rec.get("latency_ms") is not None
+
+    combined_logs = f"{stdout_text}\n{captured.err}"
+    assert secret_phrase not in combined_logs
+    assert "SECRET_SOURCE_TAG" not in combined_logs
+    assert "OCR_SECRET_TOKEN_XYZ" not in combined_logs
+    assert "SECRET_FILENAME_TOKEN" not in combined_logs

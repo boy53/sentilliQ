@@ -19,7 +19,11 @@ from app.core.exceptions import register_exception_handlers  # noqa: E402
 from app.core.logging import configure_logging, get_logger  # noqa: E402
 from app.db.session import dispose_engine  # noqa: E402
 from app.dependencies import get_settings  # noqa: E402
-from app.middleware import RequestIDMiddleware, UploadSizeLimitMiddleware  # noqa: E402
+from app.middleware import (  # noqa: E402
+    AnalyzeRateLimitMiddleware,
+    RequestIDMiddleware,
+    UploadSizeLimitMiddleware,
+)
 
 OPENAPI_TAGS: list[dict[str, str]] = [
     {
@@ -121,10 +125,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_exception_handlers(application, active_settings)
 
-    # Register inner-to-outer so RequestIDMiddleware wraps CORS and UploadSizeLimitMiddleware.
+    # Register inner-to-outer so RequestIDMiddleware wraps CORS, rate limits, and upload limits.
     application.add_middleware(
         UploadSizeLimitMiddleware,
         max_body_bytes=active_settings.max_request_body_bytes,
+        request_id_header=active_settings.request_id_header,
+    )
+    application.add_middleware(
+        AnalyzeRateLimitMiddleware,
+        max_requests=active_settings.analyze_rate_limit_requests,
+        window_seconds=active_settings.analyze_rate_limit_window_seconds,
+        protected_prefix=f"{active_settings.api_v1_prefix}/analyze",
         request_id_header=active_settings.request_id_header,
     )
     application.add_middleware(

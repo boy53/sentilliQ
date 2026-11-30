@@ -3,15 +3,15 @@
 from typing import Annotated
 
 import pytest
+from fastapi import Depends
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
 from app.core.config import Settings
 from app.core.exceptions import NotFoundError, PayloadTooLargeError
 from app.dependencies import RequestIDDep, validate_image_upload, validate_video_upload
 from app.main import create_app
 from app.schemas.errors import ErrorCode, ErrorResponse
-from fastapi import Depends
-from fastapi.testclient import TestClient
-from pydantic import BaseModel
-
 from shared.exceptions import InputValidationError, MediaValidationError, ServiceUnavailableError
 
 
@@ -299,3 +299,71 @@ def test_upload_dependencies_enforce_mime_empty_and_size_limits() -> None:
         assert ErrorResponse.model_validate(too_big_video.json()).error.code == (
             ErrorCode.PAYLOAD_TOO_LARGE
         )
+
+
+def test_per_ip_rate_limit_blocks_31st_analyze_request_with_429() -> None:
+    """Default 30 analyses/minute per IP allows 30 requests and rejects the 31st with HTTP 429."""
+    from pydantic import ValidationError
+
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        debug=False,
+        cors_origins=["https://sentilliq.netlify.app"],
+        database_url="postgresql://postgres:postgres@127.0.0.1:5432/misinfo_db",
+        verify_model_checksums_on_startup=False,
+    )
+    assert settings.analyze_rate_limit_requests == 30
+    assert settings.analyze_rate_limit_window_seconds == 60
+
+    with pytest.raises(ValidationError, match="Wildcard '\\*'"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            debug=False,
+            cors_origins=["*"],
+            cors_allow_credentials=False,
+        )
+
+    app = create_app(settings)
+
+    @app.post("/api/v1/analyze/ping")
+    def analyze_ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        headers_ip_a = {
+            "X-Forwarded-For": "203.0.113.10",
+            "Origin": "https://sentilliq.netlify.app",
+        }
+        for _ in range(30):
+            resp = client.post("/api/v1/analyze/ping", headers=headers_ip_a)
+            assert resp.status_code == 200
+            assert (
+                resp.headers.get("access-control-allow-origin") == "https://sentilliq.netlify.app"
+            )
+
+        blocked = client.post("/api/v1/analyze/ping", headers=headers_ip_a)
+        assert blocked.status_code == 429
+        assert blocked.headers.get("retry-after") is not None
+        assert blocked.headers.get("x-request-id") is not None
+        assert blocked.headers.get("access-control-allow-origin") == "https://sentilliq.netlify.app"
+        parsed = ErrorResponse.model_validate(blocked.json())
+        assert parsed.error.code == ErrorCode.RATE_LIMIT_EXCEEDED
+        assert parsed.error.retryable is True
+
+        # Non-analyze GET endpoints and distinct client IPs are not blocked.
+        health_resp = client.get("/api/v1/health/live", headers=headers_ip_a)
+        assert health_resp.status_code == 200
+
+        other_ip_resp = client.post(
+            "/api/v1/analyze/ping",
+            headers={"X-Forwarded-For": "198.51.100.77"},
+        )
+        assert other_ip_resp.status_code == 200
+
+        disallowed_origin = client.post(
+            "/api/v1/analyze/ping",
+            headers={"X-Forwarded-For": "198.51.100.77", "Origin": "https://evil.example.com"},
+        )
+        assert disallowed_origin.headers.get("access-control-allow-origin") is None

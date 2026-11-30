@@ -1234,21 +1234,49 @@ class AnalysisOrchestrator:
 
         return response
 
-    async def analyze_text(self, request: TextAnalysisCreateRequest) -> AnalysisResponse:
-        """Execute text workflow off the event loop with configured request timeout."""
-        tracked_id: list[UUID] = []
-        cancel_event = Event()
+    def _log_analysis_summary(self, response: AnalysisResponse) -> None:
+        """Record sanitized analysis metrics without logging user text or media."""
+        final = response.final_result
+        verdict = final.assessment_label if final is not None else response.status.value
+        confidence = final.confidence if final is not None else None
+        logger.info(
+            "Analysis completed",
+            extra={
+                "analysis_id": str(response.analysis_id),
+                "input_type": response.input_type.value,
+                "status": response.status.value,
+                "verdict": verdict,
+                "confidence": confidence,
+                "latency_ms": response.processing_ms,
+                "cached": response.cached,
+            },
+        )
+
+    async def _execute_with_timeout(
+        self,
+        *,
+        label: str,
+        timeout_seconds: float,
+        tracked_id: list[UUID],
+        cancel_event: Event,
+        worker: Callable[..., AnalysisResponse],
+        **kwargs: object,
+    ) -> AnalysisResponse:
+        """Run a sync orchestrator worker off-loop with timeout, error mapping, and summary logs."""
         started = time.perf_counter()
+        lower_label = label.lower()
         try:
-            return await asyncio.wait_for(
+            response = await asyncio.wait_for(
                 asyncio.to_thread(
-                    self._execute_text_sync,
-                    request,
+                    worker,
                     tracked_id=tracked_id,
                     cancel_event=cancel_event,
+                    **kwargs,
                 ),
-                timeout=self._settings.text_analysis_timeout_seconds,
+                timeout=timeout_seconds,
             )
+            self._log_analysis_summary(response)
+            return response
         except TimeoutError as exc:
             cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -1256,12 +1284,12 @@ class AnalysisOrchestrator:
             self._mark_failed_safe(
                 aid,
                 error_code=ErrorCode.INFERENCE_TIMEOUT,
-                message="Text analysis exceeded configured timeout.",
+                message=f"{label} analysis exceeded configured timeout.",
                 retryable=True,
                 elapsed_ms=elapsed_ms,
             )
             raise InferenceTimeoutError(
-                message="Text analysis exceeded configured timeout.",
+                message=f"{label} analysis exceeded configured timeout.",
                 analysis_id=aid,
             ) from exc
         except AppError:
@@ -1279,7 +1307,7 @@ class AnalysisOrchestrator:
                 elapsed_ms=elapsed_ms,
             )
             logger.warning(
-                "Database error during text analysis.",
+                f"Database error during {lower_label} analysis.",
                 extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
             )
             raise DatabaseError(
@@ -1291,22 +1319,33 @@ class AnalysisOrchestrator:
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             logger.exception(
-                "Unexpected error during text analysis.",
+                f"Unexpected error during {lower_label} analysis.",
                 extra={"analysis_id": str(aid) if aid else None},
             )
             self._mark_failed_safe(
                 aid,
                 error_code=ErrorCode.INFERENCE_FAILURE,
-                message="Text analysis failed due to an unexpected runtime error.",
+                message=f"{label} analysis failed due to an unexpected runtime error.",
                 retryable=True,
                 elapsed_ms=elapsed_ms,
             )
             raise InferenceExecutionError(
-                message="Text analysis failed due to an unexpected runtime error.",
+                message=f"{label} analysis failed due to an unexpected runtime error.",
                 analysis_id=aid,
             ) from None
         finally:
             cancel_event.set()
+
+    async def analyze_text(self, request: TextAnalysisCreateRequest) -> AnalysisResponse:
+        """Execute text workflow off the event loop with configured request timeout."""
+        return await self._execute_with_timeout(
+            label="Text",
+            timeout_seconds=self._settings.text_analysis_timeout_seconds,
+            tracked_id=[],
+            cancel_event=Event(),
+            worker=self._execute_text_sync,
+            request=request,
+        )
 
     async def analyze_image(
         self,
@@ -1320,83 +1359,20 @@ class AnalysisOrchestrator:
         skip_cache: bool = False,
     ) -> AnalysisResponse:
         """Execute image workflow off the event loop with configured request timeout."""
-        tracked_id: list[UUID] = []
-        cancel_event = Event()
-        started = time.perf_counter()
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._execute_image_sync,
-                    file_bytes=file_bytes,
-                    original_filename=original_filename,
-                    declared_mime=declared_mime,
-                    input_type=input_type,
-                    text=text,
-                    source_context=source_context,
-                    skip_cache=skip_cache,
-                    tracked_id=tracked_id,
-                    cancel_event=cancel_event,
-                ),
-                timeout=self._settings.image_analysis_timeout_seconds,
-            )
-        except TimeoutError as exc:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.INFERENCE_TIMEOUT,
-                message="Image analysis exceeded configured timeout.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            raise InferenceTimeoutError(
-                message="Image analysis exceeded configured timeout.",
-                analysis_id=aid,
-            ) from exc
-        except AppError:
-            cancel_event.set()
-            raise
-        except SQLAlchemyError as exc:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.DATABASE_ERROR,
-                message="Database operation failed.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            logger.warning(
-                "Database error during image analysis.",
-                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
-            )
-            raise DatabaseError(
-                message="Database operation failed.",
-                details={"reason": type(exc).__name__},
-            ) from exc
-        except Exception:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            logger.exception(
-                "Unexpected error during image analysis.",
-                extra={"analysis_id": str(aid) if aid else None},
-            )
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.INFERENCE_FAILURE,
-                message="Image analysis failed due to an unexpected runtime error.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            raise InferenceExecutionError(
-                message="Image analysis failed due to an unexpected runtime error.",
-                analysis_id=aid,
-            ) from None
-        finally:
-            cancel_event.set()
+        return await self._execute_with_timeout(
+            label="Image",
+            timeout_seconds=self._settings.image_analysis_timeout_seconds,
+            tracked_id=[],
+            cancel_event=Event(),
+            worker=self._execute_image_sync,
+            file_bytes=file_bytes,
+            original_filename=original_filename,
+            declared_mime=declared_mime,
+            input_type=input_type,
+            text=text,
+            source_context=source_context,
+            skip_cache=skip_cache,
+        )
 
     async def analyze_video(
         self,
@@ -1409,82 +1385,19 @@ class AnalysisOrchestrator:
         skip_cache: bool = False,
     ) -> AnalysisResponse:
         """Execute video workflow off the event loop with configured request timeout."""
-        tracked_id: list[UUID] = []
-        cancel_event = Event()
-        started = time.perf_counter()
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._execute_video_sync,
-                    file_bytes=file_bytes,
-                    original_filename=original_filename,
-                    declared_mime=declared_mime,
-                    text=text,
-                    source_context=source_context,
-                    skip_cache=skip_cache,
-                    tracked_id=tracked_id,
-                    cancel_event=cancel_event,
-                ),
-                timeout=self._settings.video_analysis_timeout_seconds,
-            )
-        except TimeoutError as exc:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.INFERENCE_TIMEOUT,
-                message="Video analysis exceeded configured timeout.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            raise InferenceTimeoutError(
-                message="Video analysis exceeded configured timeout.",
-                analysis_id=aid,
-            ) from exc
-        except AppError:
-            cancel_event.set()
-            raise
-        except SQLAlchemyError as exc:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.DATABASE_ERROR,
-                message="Database operation failed.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            logger.warning(
-                "Database error during video analysis.",
-                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
-            )
-            raise DatabaseError(
-                message="Database operation failed.",
-                details={"reason": type(exc).__name__},
-            ) from exc
-        except Exception:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            logger.exception(
-                "Unexpected error during video analysis.",
-                extra={"analysis_id": str(aid) if aid else None},
-            )
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.INFERENCE_FAILURE,
-                message="Video analysis failed due to an unexpected runtime error.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            raise InferenceExecutionError(
-                message="Video analysis failed due to an unexpected runtime error.",
-                analysis_id=aid,
-            ) from None
-        finally:
-            cancel_event.set()
+        return await self._execute_with_timeout(
+            label="Video",
+            timeout_seconds=self._settings.video_analysis_timeout_seconds,
+            tracked_id=[],
+            cancel_event=Event(),
+            worker=self._execute_video_sync,
+            file_bytes=file_bytes,
+            original_filename=original_filename,
+            declared_mime=declared_mime,
+            text=text,
+            source_context=source_context,
+            skip_cache=skip_cache,
+        )
 
     def _execute_url_sync(
         self,
@@ -1740,77 +1653,14 @@ class AnalysisOrchestrator:
 
     async def analyze_url(self, request: UrlAnalysisCreateRequest) -> AnalysisResponse:
         """Execute URL fetch and multimodal workflow off the event loop with timeout."""
-        tracked_id: list[UUID] = []
-        cancel_event = Event()
-        started = time.perf_counter()
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._execute_url_sync,
-                    request,
-                    tracked_id=tracked_id,
-                    cancel_event=cancel_event,
-                ),
-                timeout=self._settings.url_analysis_timeout_seconds,
-            )
-        except TimeoutError as exc:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.INFERENCE_TIMEOUT,
-                message="URL analysis exceeded configured timeout.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            raise InferenceTimeoutError(
-                message="URL analysis exceeded configured timeout.",
-                analysis_id=aid,
-            ) from exc
-        except AppError:
-            cancel_event.set()
-            raise
-        except SQLAlchemyError as exc:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.DATABASE_ERROR,
-                message="Database operation failed.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            logger.warning(
-                "Database error during URL analysis.",
-                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
-            )
-            raise DatabaseError(
-                message="Database operation failed.",
-                details={"reason": type(exc).__name__},
-            ) from exc
-        except Exception:
-            cancel_event.set()
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            aid = tracked_id[0] if tracked_id else None
-            logger.exception(
-                "Unexpected error during URL analysis.",
-                extra={"analysis_id": str(aid) if aid else None},
-            )
-            self._mark_failed_safe(
-                aid,
-                error_code=ErrorCode.INFERENCE_FAILURE,
-                message="URL analysis failed due to an unexpected runtime error.",
-                retryable=True,
-                elapsed_ms=elapsed_ms,
-            )
-            raise InferenceExecutionError(
-                message="URL analysis failed due to an unexpected runtime error.",
-                analysis_id=aid,
-            ) from None
-        finally:
-            cancel_event.set()
+        return await self._execute_with_timeout(
+            label="URL",
+            timeout_seconds=self._settings.url_analysis_timeout_seconds,
+            tracked_id=[],
+            cancel_event=Event(),
+            worker=self._execute_url_sync,
+            request=request,
+        )
 
     def _list_analyses_sync(self, query: AnalysisHistoryQuery) -> AnalysisHistory:
         reject_null_bytes(query.search, field_name="search")

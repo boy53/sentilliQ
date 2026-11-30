@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(default=MAX_VIDEO_SIZE_BYTES + (2 * 1024 * 1024), gt=0)
     max_video_duration_seconds: int = Field(default=MAX_VIDEO_DURATION_SECONDS, gt=0)
     upload_chunk_size_bytes: int = Field(default=1024 * 1024, ge=4096)
+    analyze_rate_limit_requests: int = Field(default=30, ge=1, le=10_000)
+    analyze_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     database_url: SecretStr | None = None
     postgres_user: str | None = None
@@ -208,6 +210,10 @@ class Settings(BaseSettings):
                 "Wildcard '*' in cors_origins is not permitted when cors_allow_credentials is True."
             )
         if self.app_env == "production":
+            if "*" in self.cors_origins:
+                raise ValueError(
+                    "Wildcard '*' in cors_origins is not permitted when app_env is 'production'."
+                )
             if self.debug:
                 raise ValueError("debug must be False when app_env is 'production'.")
             db_url = self.get_database_url()
