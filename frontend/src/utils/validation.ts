@@ -2,6 +2,7 @@ import { formatBytes } from "./formatters";
 
 export const MIN_TEXT_CHARS = 50;
 export const MAX_TEXT_CHARS = 10_000;
+export const MAX_URL_CHARS = 2048;
 export const MAX_SOURCE_CONTEXT_CHARS = 500;
 
 export const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024;
@@ -47,6 +48,35 @@ export function validateTextSubmission(
   }
   if (trimmed.length > MAX_TEXT_CHARS) {
     return `Text exceeds the ${MAX_TEXT_CHARS.toLocaleString()} character limit.`;
+  }
+  return validateSourceContext(sourceContext);
+}
+
+export function validateUrlSubmission(
+  url: string,
+  sourceContext?: string,
+): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return "Enter an article or webpage URL to analyze.";
+  }
+  if (trimmed.length > MAX_URL_CHARS) {
+    return `URL exceeds the ${MAX_URL_CHARS.toLocaleString()} character limit.`;
+  }
+  if (/\s/.test(trimmed)) {
+    return "URL must not contain spaces.";
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return "Enter a valid http:// or https:// URL.";
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "Only http:// and https:// URLs are supported.";
+  }
+  if (!parsed.hostname) {
+    return "Enter a valid URL with a hostname.";
   }
   return validateSourceContext(sourceContext);
 }

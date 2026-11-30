@@ -89,6 +89,8 @@ def test_typescript_enums_and_interfaces_match_python_contracts() -> None:
         "ProcessingStatus",
         "ErrorResponse",
         "ModelMetadata",
+        "EvidenceVerificationResult",
+        "UrlExtractionSummary",
     ]
     for interface_name in expected_interfaces:
         assert f"export interface {interface_name}" in all_ts_content
@@ -113,6 +115,7 @@ def test_frontend_services_match_backend_openapi_and_component_isolation() -> No
         ("/api/v1/health/live", "get"),
         ("/api/v1/health/db", "get"),
         ("/api/v1/analyze/text", "post"),
+        ("/api/v1/analyze/url", "post"),
         ("/api/v1/analyze/image", "post"),
         ("/api/v1/analyze/video", "post"),
         ("/api/v1/analyses", "get"),
@@ -123,13 +126,21 @@ def test_frontend_services_match_backend_openapi_and_component_isolation() -> No
         assert path in paths, f"Missing OpenAPI route: {path}"
         assert method in paths[path], f"Missing OpenAPI method {method.upper()} for {path}"
 
-    # Verify TextAnalysisCreateRequest schema fields match frontend TextAnalysisCreateRequest.
+    # Verify TextAnalysisCreateRequest & UrlAnalysisCreateRequest schema fields match TS types.
     schemas = openapi["components"]["schemas"]
     text_req_props = set(schemas["TextAnalysisCreateRequest"]["properties"].keys())
     assert text_req_props == {
         "schema_version",
         "input_type",
         "text",
+        "source_context",
+        "skip_cache",
+    }
+    url_req_props = set(schemas["UrlAnalysisCreateRequest"]["properties"].keys())
+    assert url_req_props == {
+        "schema_version",
+        "input_type",
+        "url",
         "source_context",
         "skip_cache",
     }
@@ -168,6 +179,7 @@ def test_frontend_services_match_backend_openapi_and_component_isolation() -> No
 
     for endpoint in (
         "/analyze/text",
+        "/analyze/url",
         "/analyze/image",
         "/analyze/video",
         "/analyses",

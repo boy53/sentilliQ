@@ -655,4 +655,123 @@ describe("Application workflows and pages", () => {
       screen.getByText("Inference failed because NLP module crashed."),
     ).toBeInTheDocument();
   });
+
+  it("validates URL input, submits /analyze/url, and displays fact-check, ClaimBuster, and NewsAPI evidence", async () => {
+    const urlResponse = buildSampleResponse({
+      analysis_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      input_type: "url",
+      status: "completed",
+      results: {
+        ...buildSampleResponse().results,
+        url_extraction: {
+          submitted_url: "https://news.example.com/geneva-bridge",
+          final_url: "https://news.example.com/geneva-bridge",
+          page_title: "Geneva transit update",
+          content_type: "text/html",
+          content_length_bytes: 18420,
+          extracted_text_chars: 1240,
+          images_found: 2,
+          images_analyzed: 1,
+          primary_image_url: "https://news.example.com/hero.jpg",
+        },
+        verification: {
+          schema_version: SCHEMA_VERSION,
+          status: "partial",
+          status_reason:
+            "2 of 3 external verification source(s) returned live data.",
+          processing_ms: 420,
+          fact_check: {
+            status: "available",
+            status_reason: "Matched 1 fact-check review(s).",
+            queries_searched: ["Geneva bridge collapsed"],
+            matches: [
+              {
+                claim_text: "Geneva downtown bridge collapsed overnight",
+                claimant: "Viral thread",
+                textual_rating: "False",
+                publisher_name: "Swiss Fact Check",
+                publisher_site: "factcheck.example",
+                review_url: "https://factcheck.example/geneva",
+                title: "Bridge remains open",
+                review_date: "2026-11-29T10:00:00Z",
+              },
+            ],
+          },
+          claimbuster: {
+            status: "unavailable",
+            status_reason: "CLAIMBUSTER_API_KEY is not configured.",
+            max_score: null,
+            mean_score: null,
+            top_claims: [],
+          },
+          news_coverage: {
+            status: "available",
+            status_reason: "Retrieved 1 related news article(s).",
+            query: "Geneva bridge transit",
+            total_results: 1,
+            articles: [
+              {
+                title: "Official Geneva rail bulletin confirms bridges open",
+                source_name: "Alpine Wire",
+                author: null,
+                url: "https://wire.example/geneva",
+                published_at: "2026-11-29T09:00:00Z",
+                description: "Transit officials refuted rumors.",
+                stance_hint: "corroborating",
+              },
+            ],
+          },
+        },
+      },
+    });
+    const spy = vi
+      .spyOn(analysisService, "analyzeUrl")
+      .mockResolvedValue(urlResponse);
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/analyze/url"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const input = await screen.findByLabelText(/Article or webpage URL/i);
+    fireEvent.change(input, { target: { value: "ftp://invalid.example" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Analyze URL$/i }));
+    expect(
+      screen.getByText(/Only http:\/\/ and https:\/\/ URLs are supported/i),
+    ).toBeInTheDocument();
+    expect(spy).not.toHaveBeenCalled();
+
+    fireEvent.change(input, {
+      target: { value: "https://news.example.com/geneva-bridge" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Analyze URL$/i }));
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Fetched webpage article")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByText("Fact-check and news verification"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Swiss Fact Check", { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("False")).toBeInTheDocument();
+    expect(
+      screen.getByText(/CLAIMBUSTER_API_KEY is not configured/i),
+    ).toBeInTheDocument();
+    const articleLink = screen.getByRole("link", {
+      name: /Official Geneva rail bulletin confirms bridges open/i,
+    });
+    expect(articleLink).toHaveAttribute("href", "https://wire.example/geneva");
+    expect(articleLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText("Corroborating")).toBeInTheDocument();
+  });
 });

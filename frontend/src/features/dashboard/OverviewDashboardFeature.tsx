@@ -4,6 +4,7 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  Link2,
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -58,6 +59,7 @@ interface DashboardStateData {
   meme: number;
   screenshot: number;
   video: number;
+  url: number;
   recent: AnalysisHistoryItem[];
   sampleCount: number;
   completedCount: number;
@@ -184,30 +186,41 @@ export function OverviewDashboardFeature() {
 
     void (async () => {
       try {
-        const [allRes, textRes, imageRes, memeRes, screenshotRes, videoRes] =
-          await Promise.all([
-            listAnalyses({ page: 1, page_size: 100 }, controller.signal),
-            listAnalyses(
-              { page: 1, page_size: 1, input_type: "text" },
-              controller.signal,
-            ),
-            listAnalyses(
-              { page: 1, page_size: 1, input_type: "image" },
-              controller.signal,
-            ),
-            listAnalyses(
-              { page: 1, page_size: 1, input_type: "meme" },
-              controller.signal,
-            ),
-            listAnalyses(
-              { page: 1, page_size: 1, input_type: "screenshot" },
-              controller.signal,
-            ),
-            listAnalyses(
-              { page: 1, page_size: 1, input_type: "video" },
-              controller.signal,
-            ),
-          ]);
+        const [
+          allRes,
+          textRes,
+          urlRes,
+          imageRes,
+          memeRes,
+          screenshotRes,
+          videoRes,
+        ] = await Promise.all([
+          listAnalyses({ page: 1, page_size: 100 }, controller.signal),
+          listAnalyses(
+            { page: 1, page_size: 1, input_type: "text" },
+            controller.signal,
+          ),
+          listAnalyses(
+            { page: 1, page_size: 1, input_type: "url" },
+            controller.signal,
+          ),
+          listAnalyses(
+            { page: 1, page_size: 1, input_type: "image" },
+            controller.signal,
+          ),
+          listAnalyses(
+            { page: 1, page_size: 1, input_type: "meme" },
+            controller.signal,
+          ),
+          listAnalyses(
+            { page: 1, page_size: 1, input_type: "screenshot" },
+            controller.signal,
+          ),
+          listAnalyses(
+            { page: 1, page_size: 1, input_type: "video" },
+            controller.signal,
+          ),
+        ]);
 
         if (controller.signal.aborted) {
           return;
@@ -280,6 +293,7 @@ export function OverviewDashboardFeature() {
           meme: memeRes.total,
           screenshot: screenshotRes.total,
           video: videoRes.total,
+          url: urlRes.total,
           recent: allRes.items.slice(0, 6),
           sampleCount: allRes.items.length,
           completedCount,
@@ -337,6 +351,12 @@ export function OverviewDashboardFeature() {
             label: "Video",
             count: data.video,
             tone: "amber",
+          },
+          {
+            id: "url",
+            label: "URL",
+            count: data.url,
+            tone: "rose",
           },
         ]
       : [];
@@ -584,6 +604,13 @@ export function OverviewDashboardFeature() {
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             Analyze text
+          </Link>
+          <Link
+            to="/analyze/url"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Analyze URL
           </Link>
           <Link
             to="/analyze/image"

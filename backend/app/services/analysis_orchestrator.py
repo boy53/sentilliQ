@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from contextlib import AbstractContextManager
@@ -37,6 +37,7 @@ from app.schemas.analysis import (
     AnalysisResponse,
     AnalysisResults,
     TextAnalysisCreateRequest,
+    UrlAnalysisCreateRequest,
 )
 from app.schemas.errors import ErrorCode, ErrorDetail
 from app.schemas.history import AnalysisHistory, AnalysisHistoryQuery
@@ -50,6 +51,11 @@ from app.services.media_staging import (
     verify_video_magic_bytes,
 )
 from app.services.ocr_nlp_handoff import select_forwardable_ocr_text
+from app.services.url_fetcher import UrlFetcherService, validate_and_normalize_url
+from app.services.verification_service import (
+    EvidenceVerificationService,
+    build_verification_key_findings,
+)
 from app.utils.datetime import utc_now
 from app.utils.uploads import (
     normalize_source_context,
@@ -64,9 +70,17 @@ from shared.contracts.enums import (
     ModuleStatus,
     PipelineStage,
 )
+from shared.contracts.fusion import FusionResult
 from shared.contracts.geolocation import GeolocationResult
-from shared.contracts.nlp import NLPResult
+from shared.contracts.nlp import NamedEntity, NLPResult
 from shared.contracts.ocr import OCRResult
+from shared.contracts.verification import (
+    ClaimBusterSourceResult,
+    EvidenceVerificationResult,
+    FactCheckSourceResult,
+    NewsVerificationSourceResult,
+    UrlExtractionSummary,
+)
 from shared.contracts.vision import VisionResult
 from shared.exceptions import MediaValidationError
 from shared.interfaces import (
@@ -171,6 +185,29 @@ def _fallback_geo(exc: Exception) -> GeolocationResult:
     )
 
 
+def _fallback_verification(exc: Exception) -> EvidenceVerificationResult:
+    reason = f"Verification check failed ({type(exc).__name__})."
+    return EvidenceVerificationResult(
+        status="partial",
+        status_reason=reason,
+        processing_ms=0,
+        fact_check=FactCheckSourceResult(status="error", status_reason=reason),
+        claimbuster=ClaimBusterSourceResult(status="error", status_reason=reason),
+        news_coverage=NewsVerificationSourceResult(status="error", status_reason=reason),
+    )
+
+
+def _merge_verification_findings(
+    fusion_res: FusionResult,
+    verification: EvidenceVerificationResult,
+) -> FusionResult:
+    extra = build_verification_key_findings(verification)
+    if not extra:
+        return fusion_res
+    merged = list(dict.fromkeys([*fusion_res.key_findings, *extra]))[:10]
+    return fusion_res.model_copy(update={"key_findings": merged})
+
+
 def _determine_analysis_status(
     *,
     nlp: NLPResult | None,
@@ -201,6 +238,8 @@ class AnalysisOrchestrator:
         geolocation_service: GeolocationServiceProtocol,
         fusion_service: FusionServiceProtocol,
         video_sampler: VideoFrameSamplerProtocol,
+        url_fetcher: UrlFetcherService | None = None,
+        verification_service: EvidenceVerificationService | None = None,
         session_provider: Callable[[], AbstractContextManager[Session]] | None = None,
     ) -> None:
         self._settings = settings
@@ -210,7 +249,119 @@ class AnalysisOrchestrator:
         self._geo = geolocation_service
         self._fusion = fusion_service
         self._video_sampler = video_sampler
+        self._url_fetcher = url_fetcher or UrlFetcherService(
+            timeout_seconds=settings.url_fetch_timeout_seconds,
+            max_page_bytes=settings.max_url_page_bytes,
+            max_image_bytes=settings.max_image_upload_bytes,
+            max_images_to_inspect=settings.max_url_images_to_inspect,
+            allow_private_targets=settings.allow_private_url_targets,
+        )
+        self._verification = verification_service or EvidenceVerificationService(
+            timeout_seconds=settings.verification_timeout_seconds,
+            enable_google_fact_check=settings.enable_google_fact_check,
+            google_fact_check_api_key=(
+                settings.google_fact_check_api_key.get_secret_value()
+                if settings.google_fact_check_api_key is not None
+                else None
+            ),
+            enable_claimbuster=settings.enable_claimbuster,
+            claimbuster_api_key=(
+                settings.claimbuster_api_key.get_secret_value()
+                if settings.claimbuster_api_key is not None
+                else None
+            ),
+            enable_newsapi=settings.enable_newsapi,
+            newsapi_api_key=(
+                settings.newsapi_api_key.get_secret_value()
+                if settings.newsapi_api_key is not None
+                else None
+            ),
+        )
         self._session_provider = session_provider
+
+    def _run_verification_safely(
+        self,
+        *,
+        text: str | None,
+        title: str | None = None,
+        entities: Sequence[NamedEntity] | None = None,
+        source_url: str | None = None,
+    ) -> EvidenceVerificationResult:
+        return _run_with_timeout(
+            lambda: self._verification.verify(
+                text=text,
+                title=title,
+                entities=entities,
+                source_url=source_url,
+            ),
+            timeout_seconds=self._settings.verification_timeout_seconds,
+            on_failure=_fallback_verification,
+        )
+
+    def _run_image_vision_and_ocr(
+        self,
+        *,
+        analysis_id: UUID,
+        file_bytes: bytes,
+        declared_mime: str,
+        input_type: InputType,
+        media_dir: Path,
+        mod_timeout: float,
+        cancel_event: Event | None,
+    ) -> tuple[VisionResult, OCRResult, str | None]:
+        ela_storage_key: str | None = None
+        with staged_media_workspace(
+            file_bytes,
+            mime_type=declared_mime,
+            file_stem=str(analysis_id),
+        ) as (staged_path, artifact_dir):
+            pool = ThreadPoolExecutor(max_workers=2)
+            vis_future = pool.submit(
+                self._vision.analyze,
+                staged_path,
+                input_type=input_type,
+                declared_mime_type=declared_mime,
+                artifact_output_dir=artifact_dir,
+                artifact_url_prefix=f"/media/ela/{analysis_id}",
+            )
+            ocr_future = pool.submit(
+                self._ocr.extract,
+                staged_path,
+                input_type=input_type,
+                declared_mime_type=declared_mime,
+            )
+            stage_deadline = time.perf_counter() + mod_timeout
+            try:
+                vision_res = _await_future(
+                    vis_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=lambda exc: _fallback_vision(exc, sampled_frames=1),
+                )
+                ocr_res = _await_future(
+                    ocr_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=lambda exc: _fallback_ocr(exc, frames_sampled=1),
+                )
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+            _raise_if_cancelled(cancel_event)
+
+            if vision_res.ela is not None and vision_res.ela.artifact_url:
+                temp_ela_candidate = Path(vision_res.ela.artifact_url)
+                if not temp_ela_candidate.is_file():
+                    ela_matches = list(artifact_dir.glob("*_ela.png"))
+                    temp_ela_candidate = ela_matches[0] if ela_matches else temp_ela_candidate
+                ela_storage_key, ela_public_url = persist_ela_artifact(
+                    temp_ela_candidate,
+                    media_storage_dir=media_dir,
+                    analysis_id=analysis_id,
+                )
+                if ela_public_url is not None:
+                    updated_ela = vision_res.ela.model_copy(update={"artifact_url": ela_public_url})
+                    vision_res = vision_res.model_copy(update={"ela": updated_ela})
+
+        return vision_res, ocr_res, ela_storage_key
 
     def _open_session(self) -> AbstractContextManager[Session]:
         if self._session_provider is not None:
@@ -301,6 +452,18 @@ class AnalysisOrchestrator:
             failed_modules: list[tuple[str, ErrorDetail | None]] = (
                 [("NLP", nlp_res.error)] if nlp_res.status == ModuleStatus.FAILURE else []
             )
+        elif input_type == InputType.URL:
+            vision_unscored = vision_res is None or vision_res.status in {
+                ModuleStatus.FAILURE,
+                ModuleStatus.MISSING_RESULTS,
+                ModuleStatus.UNAVAILABLE_MODEL,
+            }
+            if nlp_res.status == ModuleStatus.FAILURE and vision_unscored:
+                failed_modules = [("NLP", nlp_res.error)]
+                if vision_res is not None and vision_res.status == ModuleStatus.FAILURE:
+                    failed_modules.insert(0, ("Vision", vision_res.error))
+            else:
+                failed_modules = []
         else:
             failed_modules = (
                 [("Vision", vision_res.error), ("NLP", nlp_res.error)]
@@ -424,6 +587,12 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
 
+        verification_res = self._run_verification_safely(
+            text=cleaned_text,
+            entities=passed_entities,
+        )
+        _raise_if_cancelled(cancel_event)
+
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
             vision=None,
@@ -432,6 +601,7 @@ class AnalysisOrchestrator:
             cross_modal=None,
             ocr_text_analyzed_by_nlp=False,
         )
+        fusion_res = _merge_verification_findings(fusion_res, verification_res)
         _raise_if_cancelled(cancel_event)
         self._raise_if_total_inference_failure(
             analysis_id=analysis_id,
@@ -454,7 +624,13 @@ class AnalysisOrchestrator:
             analysis_id=analysis_id,
             input_type=InputType.TEXT,
             status=final_status,
-            results=AnalysisResults(nlp=nlp_res, vision=None, ocr=None, geolocation=geo_res),
+            results=AnalysisResults(
+                nlp=nlp_res,
+                vision=None,
+                ocr=None,
+                geolocation=geo_res,
+                verification=verification_res,
+            ),
             final_result=fusion_res,
             created_at=created_at,
             completed_at=completed_at,
@@ -591,58 +767,15 @@ class AnalysisOrchestrator:
             )
 
         mod_timeout = self._settings.module_timeout_seconds
-        ela_storage_key: str | None = None
-
-        with staged_media_workspace(
-            file_bytes,
-            mime_type=declared_mime,
-            file_stem=str(analysis_id),
-        ) as (staged_path, artifact_dir):
-            pool = ThreadPoolExecutor(max_workers=2)
-            vis_future = pool.submit(
-                self._vision.analyze,
-                staged_path,
-                input_type=input_type,
-                declared_mime_type=declared_mime,
-                artifact_output_dir=artifact_dir,
-                artifact_url_prefix=f"/media/ela/{analysis_id}",
-            )
-            ocr_future = pool.submit(
-                self._ocr.extract,
-                staged_path,
-                input_type=input_type,
-                declared_mime_type=declared_mime,
-            )
-            stage_deadline = time.perf_counter() + mod_timeout
-            try:
-                vision_res = _await_future(
-                    vis_future,
-                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
-                    on_failure=lambda exc: _fallback_vision(exc, sampled_frames=1),
-                )
-                ocr_res = _await_future(
-                    ocr_future,
-                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
-                    on_failure=lambda exc: _fallback_ocr(exc, frames_sampled=1),
-                )
-            finally:
-                pool.shutdown(wait=False, cancel_futures=True)
-
-            _raise_if_cancelled(cancel_event)
-
-            if vision_res.ela is not None and vision_res.ela.artifact_url:
-                temp_ela_candidate = Path(vision_res.ela.artifact_url)
-                if not temp_ela_candidate.is_file():
-                    ela_matches = list(artifact_dir.glob("*_ela.png"))
-                    temp_ela_candidate = ela_matches[0] if ela_matches else temp_ela_candidate
-                ela_storage_key, ela_public_url = persist_ela_artifact(
-                    temp_ela_candidate,
-                    media_storage_dir=media_dir,
-                    analysis_id=analysis_id,
-                )
-                if ela_public_url is not None:
-                    updated_ela = vision_res.ela.model_copy(update={"artifact_url": ela_public_url})
-                    vision_res = vision_res.model_copy(update={"ela": updated_ela})
+        vision_res, ocr_res, ela_storage_key = self._run_image_vision_and_ocr(
+            analysis_id=analysis_id,
+            file_bytes=file_bytes,
+            declared_mime=declared_mime,
+            input_type=input_type,
+            media_dir=media_dir,
+            mod_timeout=mod_timeout,
+            cancel_event=cancel_event,
+        )
 
         _raise_if_cancelled(cancel_event)
         with self._open_session() as db:
@@ -680,6 +813,12 @@ class AnalysisOrchestrator:
             on_failure=_fallback_geo,
         )
         _raise_if_cancelled(cancel_event)
+        combined_text = " ".join(p for p in (cleaned_caption, forwarded_ocr) if p).strip() or None
+        verification_res = self._run_verification_safely(
+            text=combined_text,
+            entities=passed_entities,
+        )
+        _raise_if_cancelled(cancel_event)
 
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
@@ -689,6 +828,7 @@ class AnalysisOrchestrator:
             cross_modal=None,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
         )
+        fusion_res = _merge_verification_findings(fusion_res, verification_res)
         _raise_if_cancelled(cancel_event)
         self._raise_if_total_inference_failure(
             analysis_id=analysis_id,
@@ -717,6 +857,7 @@ class AnalysisOrchestrator:
                 vision=vision_res,
                 ocr=ocr_res,
                 geolocation=geo_res,
+                verification=verification_res,
             ),
             final_result=fusion_res,
             created_at=created_at,
@@ -967,6 +1108,12 @@ class AnalysisOrchestrator:
             on_failure=_fallback_geo,
         )
         _raise_if_cancelled(cancel_event)
+        combined_text = " ".join(p for p in (cleaned_caption, forwarded_ocr) if p).strip() or None
+        verification_res = self._run_verification_safely(
+            text=combined_text,
+            entities=passed_entities,
+        )
+        _raise_if_cancelled(cancel_event)
 
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
@@ -976,6 +1123,7 @@ class AnalysisOrchestrator:
             cross_modal=None,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
         )
+        fusion_res = _merge_verification_findings(fusion_res, verification_res)
         _raise_if_cancelled(cancel_event)
         self._raise_if_total_inference_failure(
             analysis_id=analysis_id,
@@ -1004,6 +1152,7 @@ class AnalysisOrchestrator:
                 vision=vision_res,
                 ocr=ocr_res,
                 geolocation=geo_res,
+                verification=verification_res,
             ),
             final_result=fusion_res,
             created_at=created_at,
@@ -1307,6 +1456,332 @@ class AnalysisOrchestrator:
             )
             raise InferenceExecutionError(
                 message="Video analysis failed due to an unexpected runtime error.",
+                analysis_id=aid,
+            ) from None
+        finally:
+            cancel_event.set()
+
+    def _execute_url_sync(
+        self,
+        request: UrlAnalysisCreateRequest,
+        *,
+        tracked_id: list[UUID],
+        cancel_event: Event | None = None,
+    ) -> AnalysisResponse:
+        started = time.perf_counter()
+        if request.input_type != InputType.URL:
+            raise InvalidInputTypeError(
+                message=f"Expected input_type 'url', received '{request.input_type.value}'."
+            )
+
+        cleaned_source_context = normalize_source_context(request.source_context)
+        normalized_url = validate_and_normalize_url(
+            request.url,
+            allow_private_targets=self._url_fetcher._allow_private_targets,
+            resolver=self._url_fetcher._resolver,
+        )
+        content_sha256 = compute_submission_sha256(
+            input_type=InputType.URL,
+            text=normalized_url,
+        )
+        if not request.skip_cache:
+            cached_resp = self._lookup_cached_response(
+                content_sha256=content_sha256,
+                input_type=InputType.URL,
+            )
+            if cached_resp is not None:
+                return cached_resp
+
+        fetched = self._url_fetcher.fetch(normalized_url)
+        _raise_if_cancelled(cancel_event)
+
+        analysis_id = uuid4()
+        tracked_id.append(analysis_id)
+        resolved_context = cleaned_source_context or fetched.final_url[:500]
+        snippet = (fetched.page_title or fetched.final_url)[:300]
+        media_dir = self._settings.resolve_repo_path(self._settings.media_storage_dir)
+        hero = fetched.downloaded_images[0] if fetched.downloaded_images else None
+
+        with self._open_session() as db:
+            repo = AnalysisRepository(db)
+            created_row = repo.create(
+                analysis_id=analysis_id,
+                input_type=InputType.URL,
+                input_text=fetched.extracted_text,
+                source_context=resolved_context,
+                title_or_snippet=snippet,
+                content_sha256=content_sha256,
+            )
+            created_at = created_row.created_at
+            if hero is not None:
+                ext = sanitize_extension_for_mime(hero.mime_type)
+                hero_sha = compute_submission_sha256(
+                    input_type=InputType.IMAGE,
+                    media_bytes=hero.data,
+                )
+                UploadedFileMetadataRepository(db).create(
+                    analysis_id=analysis_id,
+                    original_filename=hero.filename[:255],
+                    storage_key=f"uploads/{analysis_id}{ext}",
+                    mime_type=hero.mime_type,
+                    size_bytes=len(hero.data),
+                    sha256=hero_sha,
+                    width=hero.width,
+                    height=hero.height,
+                )
+            repo.update_stage(
+                analysis_id,
+                status=AnalysisStatus.PROCESSING,
+                stage=(
+                    PipelineStage.PROCESSING_CV_OCR
+                    if hero is not None
+                    else PipelineStage.PROCESSING_NLP_GEO
+                ),
+                progress_percent=25 if hero is not None else 35,
+            )
+
+        mod_timeout = self._settings.module_timeout_seconds
+        ela_storage_key: str | None = None
+        if hero is not None:
+            vision_res, ocr_res, ela_storage_key = self._run_image_vision_and_ocr(
+                analysis_id=analysis_id,
+                file_bytes=hero.data,
+                declared_mime=hero.mime_type,
+                input_type=InputType.IMAGE,
+                media_dir=media_dir,
+                mod_timeout=mod_timeout,
+                cancel_event=cancel_event,
+            )
+            with self._open_session() as db:
+                if ela_storage_key is not None:
+                    UploadedFileMetadataRepository(db).update_ela_storage_key(
+                        analysis_id,
+                        ela_storage_key,
+                    )
+                AnalysisRepository(db).update_stage(
+                    analysis_id,
+                    status=AnalysisStatus.PROCESSING,
+                    stage=PipelineStage.PROCESSING_NLP_GEO,
+                    progress_percent=65,
+                )
+        else:
+            vision_res = VisionResult(
+                status=ModuleStatus.MISSING_RESULTS,
+                status_reason="No analyzable raster images were extracted from the webpage.",
+                sampled_frame_count=0,
+            )
+            ocr_res = OCRResult(
+                status=ModuleStatus.MISSING_RESULTS,
+                status_reason="No analyzable raster images were extracted from the webpage.",
+                frames_sampled=0,
+            )
+
+        forwarded_ocr = select_forwardable_ocr_text(ocr_res) if hero is not None else None
+        _raise_if_cancelled(cancel_event)
+        nlp_res = _run_with_timeout(
+            lambda: self._nlp.analyze(user_text=fetched.extracted_text, ocr_text=forwarded_ocr),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_nlp,
+        )
+        _raise_if_cancelled(cancel_event)
+        ocr_in_nlp = bool(forwarded_ocr and nlp_res.status in _PREDICTIVE_STATUSES)
+        exif_gps = vision_res.exif.gps if (vision_res.exif and vision_res.exif.gps) else None
+        passed_entities = nlp_res.entities if nlp_res.sub_models else None
+        geo_res = _run_with_timeout(
+            lambda: self._geo.analyze(
+                entities=passed_entities,
+                user_text=fetched.extracted_text,
+                ocr_text=forwarded_ocr,
+                exif_gps=exif_gps,
+            ),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_geo,
+        )
+        _raise_if_cancelled(cancel_event)
+        verification_res = self._run_verification_safely(
+            text=fetched.extracted_text,
+            title=fetched.page_title,
+            entities=passed_entities,
+            source_url=fetched.final_url,
+        )
+        _raise_if_cancelled(cancel_event)
+
+        fusion_res = self._fusion.fuse(
+            nlp=nlp_res,
+            vision=vision_res,
+            ocr=ocr_res,
+            geolocation=geo_res,
+            cross_modal=None,
+            ocr_text_analyzed_by_nlp=ocr_in_nlp,
+        )
+        fusion_res = _merge_verification_findings(fusion_res, verification_res)
+        _raise_if_cancelled(cancel_event)
+        self._raise_if_total_inference_failure(
+            analysis_id=analysis_id,
+            input_type=InputType.URL,
+            started=started,
+            nlp_res=nlp_res,
+            vision_res=vision_res,
+            fusion_overall_risk_score=fusion_res.overall_risk_score,
+        )
+        elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
+        completed_at = max(utc_now(), created_at)
+        final_status = _determine_analysis_status(
+            nlp=nlp_res,
+            vision=vision_res if hero is not None else None,
+            ocr=ocr_res if hero is not None else None,
+            geo=geo_res,
+            fusion_status=fusion_res.status,
+        )
+
+        url_summary = UrlExtractionSummary(
+            submitted_url=fetched.submitted_url,
+            final_url=fetched.final_url,
+            page_title=fetched.page_title,
+            content_type=fetched.content_type,
+            content_length_bytes=fetched.content_length_bytes,
+            extracted_text_chars=fetched.extracted_text_chars,
+            images_found=fetched.images_found,
+            images_analyzed=1 if hero is not None else 0,
+            primary_image_url=hero.source_url if hero is not None else None,
+        )
+        response = AnalysisResponse(
+            analysis_id=analysis_id,
+            input_type=InputType.URL,
+            status=final_status,
+            results=AnalysisResults(
+                nlp=nlp_res,
+                vision=vision_res,
+                ocr=ocr_res,
+                geolocation=geo_res,
+                url_extraction=url_summary,
+                verification=verification_res,
+            ),
+            final_result=fusion_res,
+            created_at=created_at,
+            completed_at=completed_at,
+            processing_ms=elapsed_ms,
+            cached=False,
+            content_sha256=content_sha256,
+            error=None,
+        )
+
+        with self._open_session() as db:
+            _raise_if_cancelled(cancel_event)
+            mod_repo = ModuleResultRepository(db)
+            nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
+            if hero is not None:
+                self._persist_module_result(
+                    mod_repo,
+                    analysis_id=analysis_id,
+                    module_name=ModalityName.VISION,
+                    result=vision_res,
+                    risk_score=vision_res.visual_risk_score,
+                )
+                self._persist_module_result(
+                    mod_repo,
+                    analysis_id=analysis_id,
+                    module_name=ModalityName.OCR,
+                    result=ocr_res,
+                )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.NLP,
+                result=nlp_res,
+                risk_score=nlp_risk,
+            )
+            self._persist_module_result(
+                mod_repo,
+                analysis_id=analysis_id,
+                module_name=ModalityName.GEOLOCATION,
+                result=geo_res,
+            )
+            ExtractedLocationRepository(db).replace_for_analysis(analysis_id, geo_res.locations)
+            AnalysisRepository(db).mark_completed(
+                analysis_id,
+                status=final_status,
+                overall_risk_score=fusion_res.overall_risk_score,
+                risk_tier=fusion_res.risk_tier,
+                confidence=fusion_res.confidence,
+                confidence_level=fusion_res.confidence_level,
+                fusion_payload=fusion_res.model_dump(mode="json"),
+                report_payload=response.model_dump(mode="json"),
+                processing_ms=elapsed_ms,
+                completed_at=completed_at,
+            )
+
+        return response
+
+    async def analyze_url(self, request: UrlAnalysisCreateRequest) -> AnalysisResponse:
+        """Execute URL fetch and multimodal workflow off the event loop with timeout."""
+        tracked_id: list[UUID] = []
+        cancel_event = Event()
+        started = time.perf_counter()
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._execute_url_sync,
+                    request,
+                    tracked_id=tracked_id,
+                    cancel_event=cancel_event,
+                ),
+                timeout=self._settings.url_analysis_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            cancel_event.set()
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_TIMEOUT,
+                message="URL analysis exceeded configured timeout.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceTimeoutError(
+                message="URL analysis exceeded configured timeout.",
+                analysis_id=aid,
+            ) from exc
+        except AppError:
+            cancel_event.set()
+            raise
+        except SQLAlchemyError as exc:
+            cancel_event.set()
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.DATABASE_ERROR,
+                message="Database operation failed.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            logger.warning(
+                "Database error during URL analysis.",
+                extra={"error_type": type(exc).__name__, "analysis_id": str(aid) if aid else None},
+            )
+            raise DatabaseError(
+                message="Database operation failed.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+        except Exception:
+            cancel_event.set()
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            aid = tracked_id[0] if tracked_id else None
+            logger.exception(
+                "Unexpected error during URL analysis.",
+                extra={"analysis_id": str(aid) if aid else None},
+            )
+            self._mark_failed_safe(
+                aid,
+                error_code=ErrorCode.INFERENCE_FAILURE,
+                message="URL analysis failed due to an unexpected runtime error.",
+                retryable=True,
+                elapsed_ms=elapsed_ms,
+            )
+            raise InferenceExecutionError(
+                message="URL analysis failed due to an unexpected runtime error.",
                 analysis_id=aid,
             ) from None
         finally:

@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Info,
   LayoutDashboard,
+  Link2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -34,6 +35,13 @@ export const PRIMARY_NAV_ITEMS: readonly NavItemConfig[] = [
     icon: FileText,
     title: "Text analysis",
     subtitle: "Check a claim or article",
+  },
+  {
+    to: "/analyze/url",
+    label: "URL analysis",
+    icon: Link2,
+    title: "URL analysis",
+    subtitle: "Check a webpage article and fact-checks",
   },
   {
     to: "/analyze/image",

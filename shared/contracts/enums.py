@@ -11,6 +11,7 @@ class InputType(StrEnum):
     MEME = "meme"
     SCREENSHOT = "screenshot"
     VIDEO = "video"
+    URL = "url"
 
 
 class AnalysisStatus(StrEnum):

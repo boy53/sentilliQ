@@ -60,6 +60,18 @@ from shared.contracts.nlp import (
 )
 from shared.contracts.ocr import BoundingBox, OCRResult, OCRTextRegion
 from shared.contracts.status import ModuleStageStatus, ProcessingStatus
+from shared.contracts.verification import (
+    ClaimBusterClaimScore,
+    ClaimBusterSourceResult,
+    EvidenceVerificationResult,
+    FactCheckMatch,
+    FactCheckSourceResult,
+    NewsCoverageArticle,
+    NewsStanceHint,
+    NewsVerificationSourceResult,
+    UrlExtractionSummary,
+    VerificationSourceStatus,
+)
 from shared.contracts.vision import (
     DeepfakePrediction,
     ELAArtifact,
@@ -81,6 +93,8 @@ __all__ = [
     "BiasProbabilities",
     "BiasSlant",
     "BoundingBox",
+    "ClaimBusterClaimScore",
+    "ClaimBusterSourceResult",
     "ConfidenceLevel",
     "ContractBaseModel",
     "CredibilityPrediction",
@@ -93,6 +107,9 @@ __all__ = [
     "ErrorDetail",
     "ErrorResponse",
     "EvidenceSpan",
+    "EvidenceVerificationResult",
+    "FactCheckMatch",
+    "FactCheckSourceResult",
     "FlaggedVideoFrame",
     "FusionAssessmentLabel",
     "FusionResult",
@@ -119,6 +136,9 @@ __all__ = [
     "NLPVerdict",
     "NON_PREDICTIVE_MODULE_STATUSES",
     "NamedEntity",
+    "NewsCoverageArticle",
+    "NewsStanceHint",
+    "NewsVerificationSourceResult",
     "OCRResult",
     "OCRTextRegion",
     "PipelineStage",
@@ -127,7 +147,9 @@ __all__ = [
     "RiskTier",
     "SCHEMA_VERSION",
     "UnresolvedLocationMention",
+    "UrlExtractionSummary",
     "ValidationIssue",
+    "VerificationSourceStatus",
     "VisionResult",
     "confidence_to_level",
 ]

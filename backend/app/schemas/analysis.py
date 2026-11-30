@@ -26,6 +26,16 @@ class TextAnalysisCreateRequest(ContractBaseModel):
     skip_cache: bool = False
 
 
+class UrlAnalysisCreateRequest(ContractBaseModel):
+    """JSON body accepted by POST /api/v1/analyze/url."""
+
+    schema_version: SemVerStr = SCHEMA_VERSION
+    input_type: InputType = InputType.URL
+    url: str = Field(min_length=1, max_length=2048)
+    source_context: str | None = Field(default=None, max_length=500)
+    skip_cache: bool = False
+
+
 __all__ = [
     "AnalysisRequest",
     "AnalysisResponse",
@@ -34,4 +44,5 @@ __all__ = [
     "ModuleStageStatus",
     "ProcessingStatus",
     "TextAnalysisCreateRequest",
+    "UrlAnalysisCreateRequest",
 ]

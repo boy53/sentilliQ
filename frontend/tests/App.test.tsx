@@ -68,7 +68,8 @@ describe("Application shell, navigation, and routing", () => {
         }
         if (
           query?.input_type === "meme" ||
-          query?.input_type === "screenshot"
+          query?.input_type === "screenshot" ||
+          query?.input_type === "url"
         ) {
           return {
             schema_version: SCHEMA_VERSION,
@@ -114,6 +115,7 @@ describe("Application shell, navigation, and routing", () => {
     for (const name of [
       /^Overview$/i,
       /^Text analysis$/i,
+      /^URL analysis$/i,
       /^Image analysis$/i,
       /^Video analysis$/i,
       /^Results$/i,

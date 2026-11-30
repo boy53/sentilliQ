@@ -9,4 +9,5 @@ export * from "./history";
 export * from "./nlp";
 export * from "./ocr";
 export * from "./status";
+export * from "./verification";
 export * from "./vision";

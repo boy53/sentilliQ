@@ -7,11 +7,13 @@ import {
   type ImageAnalysisFormFields,
   type ImageInputSubtype,
   type TextAnalysisCreateRequest,
+  type UrlAnalysisCreateRequest,
   type VideoAnalysisFormFields,
 } from "../types";
 import { API_TIMEOUTS, httpClient } from "./http";
 
 export type AnalyzeTextPayload = TextAnalysisCreateRequest;
+export type AnalyzeUrlPayload = UrlAnalysisCreateRequest;
 
 export interface AnalyzeImageParams extends ImageAnalysisFormFields {
   input_type?: ImageInputSubtype;
@@ -63,6 +65,26 @@ export async function analyzeText(
     "/analyze/text",
     requestBody,
     { signal, timeout: API_TIMEOUTS.TEXT_ANALYSIS },
+  );
+  return data;
+}
+
+export async function analyzeUrl(
+  payload: AnalyzeUrlPayload,
+  signal?: AbortSignal,
+): Promise<AnalysisResponse> {
+  const requestBody: UrlAnalysisCreateRequest = {
+    schema_version: payload.schema_version ?? SCHEMA_VERSION,
+    input_type: "url",
+    url: payload.url.trim(),
+    source_context: payload.source_context ?? null,
+    skip_cache: Boolean(payload.skip_cache),
+  };
+
+  const { data } = await httpClient.post<AnalysisResponse>(
+    "/analyze/url",
+    requestBody,
+    { signal, timeout: API_TIMEOUTS.URL_ANALYSIS },
   );
   return data;
 }

@@ -26,6 +26,7 @@ from shared.contracts.fusion import FusionResult
 from shared.contracts.geolocation import GeolocationResult
 from shared.contracts.nlp import NLPResult
 from shared.contracts.ocr import OCRResult
+from shared.contracts.verification import EvidenceVerificationResult, UrlExtractionSummary
 from shared.contracts.vision import VisionResult
 
 
@@ -44,11 +45,12 @@ class MediaInputMetadata(ContractBaseModel):
 
 
 class AnalysisRequest(ContractBaseModel):
-    """Unified submission contract for text, image, meme, screenshot, and video inputs."""
+    """Unified submission contract for text, image, meme, screenshot, video, and url inputs."""
 
     schema_version: SemVerStr = SCHEMA_VERSION
     input_type: InputType
     text: str | None = None
+    url: str | None = Field(default=None, max_length=2048)
     media: MediaInputMetadata | None = None
     source_context: str | None = Field(default=None, max_length=500)
     skip_cache: bool = False
@@ -56,6 +58,7 @@ class AnalysisRequest(ContractBaseModel):
     @model_validator(mode="after")
     def _validate_modality_inputs(self) -> "AnalysisRequest":
         stripped_text = self.text.strip() if self.text is not None else ""
+        stripped_url = self.url.strip() if self.url is not None else ""
 
         if self.input_type == InputType.TEXT:
             if self.media is not None:
@@ -68,6 +71,14 @@ class AnalysisRequest(ContractBaseModel):
                 )
             if len(stripped_text) > MAX_TEXT_CHARS:
                 raise ValueError(f"text must not exceed {MAX_TEXT_CHARS} characters")
+        elif self.input_type == InputType.URL:
+            if self.media is not None:
+                raise ValueError("media must be None when input_type is 'url'")
+            if not stripped_url:
+                raise ValueError("url is required when input_type is 'url'")
+            lowered = stripped_url.lower()
+            if not (lowered.startswith("http://") or lowered.startswith("https://")):
+                raise ValueError("url must start with 'http://' or 'https://'")
         elif self.input_type in {InputType.IMAGE, InputType.MEME, InputType.SCREENSHOT}:
             if self.media is None:
                 raise ValueError(f"media is required when input_type is '{self.input_type.value}'")
@@ -111,6 +122,8 @@ class AnalysisResults(ContractBaseModel):
     vision: VisionResult | None = None
     ocr: OCRResult | None = None
     geolocation: GeolocationResult | None = None
+    url_extraction: UrlExtractionSummary | None = None
+    verification: EvidenceVerificationResult | None = None
 
 
 class AnalysisResponse(ContractBaseModel):

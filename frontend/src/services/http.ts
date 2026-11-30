@@ -6,6 +6,7 @@ export const API_TIMEOUTS = {
   TEXT_ANALYSIS: 95_000,
   IMAGE_ANALYSIS: 125_000,
   VIDEO_ANALYSIS: 190_000,
+  URL_ANALYSIS: 125_000,
 } as const;
 
 export function resolveApiBaseUrl(rawUrl?: string): string {

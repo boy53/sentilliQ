@@ -15,6 +15,7 @@ export {
 export {
   analyzeImage,
   analyzeText,
+  analyzeUrl,
   analyzeVideo,
   deleteAnalysis,
   getAnalysis,
@@ -23,6 +24,7 @@ export {
 export type {
   AnalyzeImageParams,
   AnalyzeTextPayload,
+  AnalyzeUrlPayload,
   AnalyzeVideoParams,
 } from "./analysisService";
 export { isRequestCanceled, normalizeApiError } from "../utils/errors";

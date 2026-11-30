@@ -4,6 +4,10 @@ import type { FusionResult } from "./fusion";
 import type { GeolocationResult } from "./geolocation";
 import type { NLPResult } from "./nlp";
 import type { OCRResult } from "./ocr";
+import type {
+  EvidenceVerificationResult,
+  UrlExtractionSummary,
+} from "./verification";
 import type { VisionResult } from "./vision";
 
 export type ImageInputSubtype = "image" | "meme" | "screenshot";
@@ -12,6 +16,14 @@ export interface TextAnalysisCreateRequest {
   schema_version?: string;
   input_type?: "text";
   text: string;
+  source_context?: string | null;
+  skip_cache?: boolean;
+}
+
+export interface UrlAnalysisCreateRequest {
+  schema_version?: string;
+  input_type?: "url";
+  url: string;
   source_context?: string | null;
   skip_cache?: boolean;
 }
@@ -43,6 +55,7 @@ export interface AnalysisRequest {
   schema_version?: string;
   input_type: InputType;
   text: string | null;
+  url?: string | null;
   media: MediaInputMetadata | null;
   source_context?: string | null;
   skip_cache?: boolean;
@@ -53,6 +66,8 @@ export interface AnalysisResults {
   vision: VisionResult | null;
   ocr: OCRResult | null;
   geolocation: GeolocationResult | null;
+  url_extraction?: UrlExtractionSummary | null;
+  verification?: EvidenceVerificationResult | null;
 }
 
 export interface AnalysisResponse {

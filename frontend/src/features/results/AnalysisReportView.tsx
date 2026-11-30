@@ -41,6 +41,7 @@ import {
   formatScorePercent,
   formatTimestamp,
 } from "../../utils";
+import { VerificationEvidenceSection } from "./VerificationEvidenceSection";
 
 const SAFE_ELA_ARTIFACT_URL_RE = /^\/media\/ela\/[0-9a-fA-F-]+\.png$/;
 
@@ -193,6 +194,15 @@ function resolveKeyFindingSource(
   if (lower.includes("cross-modal")) {
     return `Cross-modal (${formatModelOriginLabel(finalResult?.cross_modal?.model_meta, "Alignment check")})`;
   }
+  if (lower.includes("google fact check")) {
+    return "Google Fact Check API";
+  }
+  if (lower.includes("claimbuster")) {
+    return "ClaimBuster API";
+  }
+  if (lower.includes("newsapi")) {
+    return "NewsAPI coverage";
+  }
   return "Score fusion aggregator";
 }
 
@@ -310,8 +320,28 @@ function buildReportLimitations(response: AnalysisResponse): string[] {
   if (response.input_type === "text") {
     notes.push("Text submission: Vision and OCR do not apply.");
   }
+  if (response.input_type === "url") {
+    notes.push(
+      "URL submission: extracts public HTML article prose and inspects embedded raster images when present.",
+    );
+  }
   if (response.input_type === "video") {
     notes.push("Video checks sample up to 30 keyframes (1 fps, max 60 s).");
+  }
+  const verification = results.verification;
+  if (verification) {
+    const missingSources = [
+      verification.fact_check.status === "unavailable"
+        ? "Google Fact Check"
+        : null,
+      verification.claimbuster.status === "unavailable" ? "ClaimBuster" : null,
+      verification.news_coverage.status === "unavailable" ? "NewsAPI" : null,
+    ].filter(Boolean);
+    if (missingSources.length > 0) {
+      notes.push(
+        `External verification source(s) unavailable (${missingSources.join(", ")}); numerical risk score was not penalized.`,
+      );
+    }
   }
   if (
     finalResult &&
@@ -1332,6 +1362,11 @@ export function AnalysisReportView({
           </CardContent>
         </Card>
       </div>
+
+      <VerificationEvidenceSection
+        urlExtraction={results.url_extraction}
+        verification={results.verification}
+      />
 
       <Card variant="subtle">
         <CardHeader>

@@ -4,6 +4,7 @@ export const INPUT_TYPES = [
   "meme",
   "screenshot",
   "video",
+  "url",
 ] as const;
 export type InputType = (typeof INPUT_TYPES)[number];
 

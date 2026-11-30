@@ -214,6 +214,7 @@ export function HistoryListFeature() {
         >
           <option value="">All types</option>
           <option value="text">Text</option>
+          <option value="url">URL</option>
           <option value="image">Image</option>
           <option value="meme">Meme</option>
           <option value="screenshot">Screenshot</option>

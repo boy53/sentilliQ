@@ -6,7 +6,11 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 
 from app.dependencies import AnalysisOrchestratorDep, UploadLimitsDep
-from app.schemas.analysis import AnalysisResponse, TextAnalysisCreateRequest
+from app.schemas.analysis import (
+    AnalysisResponse,
+    TextAnalysisCreateRequest,
+    UrlAnalysisCreateRequest,
+)
 from app.schemas.history import AnalysisHistory, AnalysisHistoryQuery
 from app.utils.uploads import (
     read_upload_with_limit,
@@ -29,6 +33,19 @@ async def analyze_text(
 ) -> AnalysisResponse:
     """Run NLP -> Geolocation -> Fusion pipeline and persist the unified report."""
     return await orchestrator.analyze_text(payload)
+
+
+@router.post(
+    "/analyze/url",
+    response_model=AnalysisResponse,
+    summary="Fetch article URL and run multimodal credibility and verification pipeline",
+)
+async def analyze_url(
+    payload: UrlAnalysisCreateRequest,
+    orchestrator: AnalysisOrchestratorDep,
+) -> AnalysisResponse:
+    """Fetch HTML article text & images -> Vision/OCR -> NLP/Geo/Verification -> Fusion."""
+    return await orchestrator.analyze_url(payload)
 
 
 @router.post(

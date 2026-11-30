@@ -11,6 +11,7 @@ import {
   API_TIMEOUTS,
   analyzeImage,
   analyzeText,
+  analyzeUrl,
   analyzeVideo,
   deleteAnalysis,
   fetchDatabaseHealth,
@@ -177,6 +178,33 @@ describe("API service layer and Axios client", () => {
       text: "Officials in Geneva confirmed scheduled maintenance across central substations today.",
       source_context: "wire",
       skip_cache: true,
+    });
+  });
+
+  it("submits URL analysis request cleanly to POST /analyze/url", async () => {
+    let capturedConfig: InternalAxiosRequestConfig | null = null;
+    const expected = makeSampleResponse({ input_type: "url" });
+    httpClient.defaults.adapter = async (config) => {
+      capturedConfig = config;
+      return buildAxiosResponse(config, expected);
+    };
+
+    const res = await analyzeUrl({
+      url: "  https://news.example.com/geneva  ",
+      source_context: "wire",
+      skip_cache: false,
+    });
+
+    expect(res.input_type).toBe("url");
+    expect(capturedConfig!.method).toBe("post");
+    expect(capturedConfig!.url).toBe("/analyze/url");
+    expect(capturedConfig!.timeout).toBe(API_TIMEOUTS.URL_ANALYSIS);
+    expect(JSON.parse(capturedConfig!.data as string)).toEqual({
+      schema_version: SCHEMA_VERSION,
+      input_type: "url",
+      url: "https://news.example.com/geneva",
+      source_context: "wire",
+      skip_cache: false,
     });
   });
 

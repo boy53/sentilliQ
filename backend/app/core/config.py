@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -103,11 +103,37 @@ class Settings(BaseSettings):
     text_analysis_timeout_seconds: float = Field(default=90.0, gt=0.0, le=300.0)
     image_analysis_timeout_seconds: float = Field(default=120.0, gt=0.0, le=300.0)
     video_analysis_timeout_seconds: float = Field(default=180.0, gt=0.0, le=600.0)
+    url_analysis_timeout_seconds: float = Field(default=120.0, gt=0.0, le=300.0)
     module_timeout_seconds: float = Field(default=75.0, gt=0.0, le=300.0)
     warmup_on_startup: bool = Field(default=False)
 
+    # URL Fetching & Article Extraction
+    url_fetch_timeout_seconds: float = Field(default=15.0, gt=0.5, le=60.0)
+    max_url_page_bytes: int = Field(default=2 * 1024 * 1024, ge=4096, le=20 * 1024 * 1024)
+    max_url_images_to_inspect: int = Field(default=1, ge=0, le=5)
+    allow_private_url_targets: bool = Field(default=False)
+
+    # External Verification Sources (env keys read from .env / environment; never hardcoded)
+    verification_timeout_seconds: float = Field(default=10.0, gt=0.5, le=60.0)
+    enable_google_fact_check: bool = True
+    google_fact_check_api_key: SecretStr | None = None
+    enable_claimbuster: bool = True
+    claimbuster_api_key: SecretStr | None = None
+    enable_newsapi: bool = True
+    newsapi_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("NEWSAPI_API_KEY", "NEWS_API_KEY"),
+    )
+
     @field_validator(
-        "database_url", "postgres_user", "postgres_password", "postgres_db", mode="before"
+        "database_url",
+        "postgres_user",
+        "postgres_password",
+        "postgres_db",
+        "google_fact_check_api_key",
+        "claimbuster_api_key",
+        "newsapi_api_key",
+        mode="before",
     )
     @classmethod
     def _empty_string_to_none(cls, value: Any) -> Any:
@@ -196,11 +222,11 @@ class Settings(BaseSettings):
             raw_url = self.database_url.get_secret_value().strip()
             if raw_url:
                 if raw_url.startswith("postgres://"):
-                    raw_url = "postgresql+psycopg://" + raw_url[len("postgres://"):]
+                    raw_url = "postgresql+psycopg://" + raw_url[len("postgres://") :]
                 elif raw_url.startswith("postgresql://"):
-                    raw_url = "postgresql+psycopg://" + raw_url[len("postgresql://"):]
+                    raw_url = "postgresql+psycopg://" + raw_url[len("postgresql://") :]
                 elif raw_url.startswith("postgresql+psycopg2://"):
-                    raw_url = "postgresql+psycopg://" + raw_url[len("postgresql+psycopg2://"):]
+                    raw_url = "postgresql+psycopg://" + raw_url[len("postgresql+psycopg2://") :]
                 return raw_url
         if (
             self.postgres_user is not None

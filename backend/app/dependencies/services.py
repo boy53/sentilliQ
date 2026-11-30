@@ -9,7 +9,12 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.dependencies.settings import SettingsDep
 from app.repositories import HealthRepository, HealthRepositoryProtocol
-from app.services import AnalysisOrchestrator, HealthService
+from app.services import (
+    AnalysisOrchestrator,
+    EvidenceVerificationService,
+    HealthService,
+    UrlFetcherService,
+)
 from shared.interfaces import (
     FusionServiceProtocol,
     GeolocationServiceProtocol,
@@ -141,6 +146,42 @@ def get_video_frame_sampler() -> VideoFrameSamplerProtocol:
         return _cached_sampler
 
 
+def get_url_fetcher_service(settings: SettingsDep) -> UrlFetcherService:
+    """Build UrlFetcherService configured from runtime Settings."""
+    return UrlFetcherService(
+        timeout_seconds=settings.url_fetch_timeout_seconds,
+        max_page_bytes=settings.max_url_page_bytes,
+        max_image_bytes=settings.max_image_upload_bytes,
+        max_images_to_inspect=settings.max_url_images_to_inspect,
+        allow_private_targets=settings.allow_private_url_targets,
+    )
+
+
+def get_verification_service(settings: SettingsDep) -> EvidenceVerificationService:
+    """Build EvidenceVerificationService reading toggles and API keys from Settings."""
+    return EvidenceVerificationService(
+        timeout_seconds=settings.verification_timeout_seconds,
+        enable_google_fact_check=settings.enable_google_fact_check,
+        google_fact_check_api_key=(
+            settings.google_fact_check_api_key.get_secret_value()
+            if settings.google_fact_check_api_key is not None
+            else None
+        ),
+        enable_claimbuster=settings.enable_claimbuster,
+        claimbuster_api_key=(
+            settings.claimbuster_api_key.get_secret_value()
+            if settings.claimbuster_api_key is not None
+            else None
+        ),
+        enable_newsapi=settings.enable_newsapi,
+        newsapi_api_key=(
+            settings.newsapi_api_key.get_secret_value()
+            if settings.newsapi_api_key is not None
+            else None
+        ),
+    )
+
+
 NLPServiceDep = Annotated[NLPServiceProtocol, Depends(get_nlp_service)]
 VisionServiceDep = Annotated[VisionServiceProtocol, Depends(get_vision_service)]
 OCRServiceDep = Annotated[OCRServiceProtocol, Depends(get_ocr_service)]
@@ -150,6 +191,11 @@ GeolocationServiceDep = Annotated[
 ]
 FusionServiceDep = Annotated[FusionServiceProtocol, Depends(get_fusion_service)]
 VideoSamplerDep = Annotated[VideoFrameSamplerProtocol, Depends(get_video_frame_sampler)]
+UrlFetcherDep = Annotated[UrlFetcherService, Depends(get_url_fetcher_service)]
+VerificationServiceDep = Annotated[
+    EvidenceVerificationService,
+    Depends(get_verification_service),
+]
 
 
 def get_analysis_orchestrator(
@@ -160,6 +206,8 @@ def get_analysis_orchestrator(
     geolocation_service: GeolocationServiceDep,
     fusion_service: FusionServiceDep,
     video_sampler: VideoSamplerDep,
+    url_fetcher: UrlFetcherDep,
+    verification_service: VerificationServiceDep,
 ) -> AnalysisOrchestrator:
     """Construct an AnalysisOrchestrator wired to protocol-typed AI domain services."""
     return AnalysisOrchestrator(
@@ -170,6 +218,8 @@ def get_analysis_orchestrator(
         geolocation_service=geolocation_service,
         fusion_service=fusion_service,
         video_sampler=video_sampler,
+        url_fetcher=url_fetcher,
+        verification_service=verification_service,
     )
 
 
