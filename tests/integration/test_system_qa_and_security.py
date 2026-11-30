@@ -268,6 +268,23 @@ def test_validation_matrix_unsafe_filenames_and_authorized_media_access(
             aid = UUID(body["analysis_id"])
             ela_url = body["results"]["vision"]["ela"]["artifact_url"]
             assert ela_url == f"/media/ela/{aid}.png"
+            manip_weights = (
+                REPO_ROOT
+                / "model_artifacts"
+                / "vision"
+                / "dinov2_manipulation_baseline"
+                / "model.safetensors"
+            )
+            if manip_weights.is_file():
+                vision_payload = body["results"]["vision"]
+                assert vision_payload["status"] in ("success", "low_confidence")
+                assert vision_payload["manipulation"]["status"] in ("success", "low_confidence")
+                assert vision_payload["manipulation"]["manipulation_score"] is not None
+                assert vision_payload["deepfake"]["status"] == "missing_results"
+                assert vision_payload["deepfake"]["faces_detected"] == 0
+                assert vision_payload["visual_risk_score"] is not None
+                assert vision_payload["model_meta"]["model_id"] == "dinov2-forensics-guard-tiny"
+                assert body["final_result"]["overall_risk_score"] is not None
 
             with Session(get_engine(app.state.settings)) as session:
                 file_row = session.query(UploadedFileMetadata).filter_by(analysis_id=aid).one()

@@ -33,3 +33,14 @@ models:
     is_baseline: true
     calibrated: false
     license: Apache-2.0 (per Hugging Face model card)
+  vision_manipulation:
+    model_id: dinov2-forensics-guard-tiny
+    version: 1.0.0
+    task: manipulation
+    runtime: pytorch
+    path: vision/dinov2_manipulation_baseline
+    weights_sha256: 68c4b9a7c785df84a1063f8c7fdb75811a524f19912cfc892fab14814f83c6d5
+    base_model: Tamarillo/ai-image-forensics-guard-tiny
+    is_baseline: true
+    calibrated: true
+    license: Apache-2.0 (per Hugging Face model card)

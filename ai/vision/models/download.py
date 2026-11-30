@@ -22,14 +22,13 @@ def download_yunet_face_detector(output_dir: Path) -> Path:
     return Path(downloaded)
 
 
-def download_vit_deepfake_baseline(output_dir: Path) -> Path:
-    """Download dima806/deepfake_vs_real_image_detection (Apache-2.0) + write model card."""
+def _download_hf_classifier(repo_id: str, output_dir: Path) -> tuple[Path, str]:
+    """Download minimal Hugging Face image classifier files without cache artifacts."""
+    import shutil
+
     from huggingface_hub import HfApi, snapshot_download
 
-    repo_id = "dima806/deepfake_vs_real_image_detection"
-    api = HfApi()
-    revision = api.model_info(repo_id).sha
-
+    revision = HfApi().model_info(repo_id).sha
     target_dir = Path(output_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
     snapshot_download(
@@ -38,7 +37,14 @@ def download_vit_deepfake_baseline(output_dir: Path) -> Path:
         local_dir=str(target_dir),
         allow_patterns=["config.json", "preprocessor_config.json", "model.safetensors"],
     )
+    shutil.rmtree(target_dir / ".cache", ignore_errors=True)
+    return target_dir, revision
 
+
+def download_vit_deepfake_baseline(output_dir: Path) -> Path:
+    """Download dima806/deepfake_vs_real_image_detection (Apache-2.0) + write model card."""
+    repo_id = "dima806/deepfake_vs_real_image_detection"
+    target_dir, revision = _download_hf_classifier(repo_id, output_dir)
     card = VisionModelCard(
         model_id="vit-deepfake-vs-real-baseline",
         version="1.0.0",
@@ -63,12 +69,47 @@ def download_vit_deepfake_baseline(output_dir: Path) -> Path:
     return card.save(target_dir)
 
 
+def download_dinov2_manipulation_baseline(output_dir: Path) -> Path:
+    """Download Tamarillo/ai-image-forensics-guard-tiny (Apache-2.0) + write model card."""
+    repo_id = "Tamarillo/ai-image-forensics-guard-tiny"
+    target_dir, revision = _download_hf_classifier(repo_id, output_dir)
+    card = VisionModelCard(
+        model_id="dinov2-forensics-guard-tiny",
+        version="1.0.0",
+        task="manipulation",
+        architecture="hf_vit",
+        base_model=repo_id,
+        is_task_finetuned=True,
+        labels=["artificial", "human"],
+        label_polarity={"artificial": "manipulated", "human": "authentic"},
+        synthetic_labels=["artificial"],
+        input_size=224,
+        temperature=1.3757,
+        calibrated=True,
+        is_baseline=True,
+        training_datasets=[
+            "COCO-2017",
+            "OpenImages",
+            "OwensLab/CommunityForensics (Apache-2.0 baseline)",
+        ],
+        license="Apache-2.0 (per Hugging Face model card)",
+        source_url=f"https://huggingface.co/{repo_id}",
+        source_revision=revision,
+        created_at=datetime.now(UTC),
+    )
+    return card.save(target_dir)
+
+
 def main() -> None:
     """CLI entrypoint for downloading verified baseline vision models."""
     parser = argparse.ArgumentParser(description="Download baseline vision artifacts.")
     parser.add_argument(
         "--preset",
-        choices=["yunet-face-detector", "vit-deepfake-baseline"],
+        choices=[
+            "yunet-face-detector",
+            "vit-deepfake-baseline",
+            "dinov2-manipulation-baseline",
+        ],
         required=True,
         help="Baseline artifact preset to download locally.",
     )
@@ -84,6 +125,12 @@ def main() -> None:
         out = args.output_dir or (REPO_ROOT / "model_artifacts" / "vision" / "yunet_face_detector")
         path = download_yunet_face_detector(out)
         print(f"Downloaded YuNet face detector to {path}")
+    elif args.preset == "dinov2-manipulation-baseline":
+        out = args.output_dir or (
+            REPO_ROOT / "model_artifacts" / "vision" / "dinov2_manipulation_baseline"
+        )
+        card_path = download_dinov2_manipulation_baseline(out)
+        print(f"Downloaded DINOv2 manipulation baseline and wrote model card to {card_path}")
     else:
         out = args.output_dir or (
             REPO_ROOT / "model_artifacts" / "vision" / "vit_deepfake_baseline"

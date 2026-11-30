@@ -55,6 +55,7 @@ model_artifacts/**/checkpoint-*/
 model_artifacts/ocr/easyocr/
 model_artifacts/vision/yunet_face_detector/
 model_artifacts/vision/vit_deepfake_baseline/
+model_artifacts/vision/dinov2_manipulation_baseline/
 
 # Local Media, Logs & Runtime Storage
 storage/
