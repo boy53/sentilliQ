@@ -36,5 +36,14 @@ class HealthRepository(BaseRepository):
             return ModelRegistryProbeResult(status="missing", models_registered=0)
 
         models = data.get("models")
-        models_count = len(models) if isinstance(models, dict) else 0
-        return ModelRegistryProbeResult(status="loaded", models_registered=models_count)
+        if isinstance(models, dict):
+            roles = tuple(sorted(str(k) for k in models.keys()))
+            models_count = len(roles)
+        else:
+            roles = ()
+            models_count = 0
+        return ModelRegistryProbeResult(
+            status="loaded",
+            models_registered=models_count,
+            registered_roles=roles,
+        )

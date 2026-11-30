@@ -63,6 +63,7 @@ class ModelRegistryProbeResult:
 
     status: Literal["loaded", "missing"]
     models_registered: int
+    registered_roles: tuple[str, ...] = ()
 
 
 class HealthRepositoryProtocol(Protocol):

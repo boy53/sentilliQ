@@ -5,6 +5,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.core.config import Settings
+from app.core.logging import get_logger
 from app.dependencies.settings import SettingsDep
 from app.repositories import HealthRepository, HealthRepositoryProtocol
 from app.services import AnalysisOrchestrator, HealthService
@@ -175,3 +177,62 @@ AnalysisOrchestratorDep = Annotated[
     AnalysisOrchestrator,
     Depends(get_analysis_orchestrator),
 ]
+
+
+def warm_up_services(settings: Settings) -> None:
+    """Preload heavy ML libraries and registered model artifacts cleanly in background."""
+    log = get_logger(__name__)
+    steps: list[tuple[str, object]] = []
+    try:
+        nlp = get_nlp_service(settings)
+        if hasattr(nlp, "describe_models"):
+            nlp.describe_models()
+        if hasattr(nlp, "analyze"):
+            nlp.analyze(
+                user_text=(
+                    "Warmup check statement confirming regional infrastructure "
+                    "operations continue normally in Geneva today."
+                ),
+                ocr_text=None,
+            )
+        steps.append(("nlp", "warmed"))
+    except Exception as exc:
+        log.warning("NLP warmup skipped/failed.", extra={"error_type": type(exc).__name__})
+
+    try:
+        vision = get_vision_service(settings)
+        if hasattr(vision, "describe_models"):
+            vision.describe_models()
+        steps.append(("vision", "warmed"))
+    except Exception as exc:
+        log.warning("Vision warmup skipped/failed.", extra={"error_type": type(exc).__name__})
+
+    try:
+        ocr = get_ocr_service(settings)
+        if hasattr(ocr, "_resolve_engine") and hasattr(ocr, "config"):
+            ocr._resolve_engine(ocr.config.languages)
+        elif hasattr(ocr, "describe_engine"):
+            ocr.describe_engine()
+        steps.append(("ocr", "warmed"))
+    except Exception as exc:
+        log.warning("OCR warmup skipped/failed.", extra={"error_type": type(exc).__name__})
+
+    try:
+        geo = get_geolocation_service(settings)
+        if hasattr(geo, "_ensure_initialized"):
+            geo._ensure_initialized()
+        steps.append(("geolocation", "warmed"))
+    except Exception as exc:
+        log.warning("Geolocation warmup skipped/failed.", extra={"error_type": type(exc).__name__})
+
+    try:
+        get_fusion_service()
+        get_video_frame_sampler()
+        steps.append(("fusion_video_sampler", "warmed"))
+    except Exception as exc:
+        log.warning(
+            "Fusion/Sampler warmup skipped/failed.",
+            extra={"error_type": type(exc).__name__},
+        )
+
+    log.info("Background ML service warmup completed", extra={"steps": dict(steps)})

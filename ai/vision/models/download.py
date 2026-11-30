@@ -32,7 +32,12 @@ def download_vit_deepfake_baseline(output_dir: Path) -> Path:
 
     target_dir = Path(output_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
-    snapshot_download(repo_id=repo_id, revision=revision, local_dir=str(target_dir))
+    snapshot_download(
+        repo_id=repo_id,
+        revision=revision,
+        local_dir=str(target_dir),
+        allow_patterns=["config.json", "preprocessor_config.json", "model.safetensors"],
+    )
 
     card = VisionModelCard(
         model_id="vit-deepfake-vs-real-baseline",

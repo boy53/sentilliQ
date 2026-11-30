@@ -81,6 +81,8 @@ def test_readiness_endpoint_reports_real_checks() -> None:
     assert payload["checks"]["model_registry"] == "loaded"
     assert isinstance(payload["models_registered"], int)
     assert payload["models_registered"] >= 0
+    assert isinstance(payload["registered_roles"], list)
+    assert len(payload["registered_roles"]) == payload["models_registered"]
     assert payload["checks"]["database"] in ("connected", "unavailable")
     assert "timestamp" in payload
 

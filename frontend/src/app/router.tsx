@@ -1,14 +1,65 @@
+import { Suspense, lazy, type ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { LoadingState } from "../components/ui";
 import { DashboardLayout } from "../layouts";
-import { AboutProjectPage } from "../pages/AboutProjectPage";
-import { AnalysisResultsPage } from "../pages/AnalysisResultsPage";
-import { GeographicalDashboardPage } from "../pages/GeographicalDashboardPage";
-import { HistoryPage } from "../pages/HistoryPage";
-import { ImageAnalysisPage } from "../pages/ImageAnalysisPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { OverviewDashboardPage } from "../pages/OverviewDashboardPage";
-import { TextAnalysisPage } from "../pages/TextAnalysisPage";
-import { VideoAnalysisPage } from "../pages/VideoAnalysisPage";
+
+function lazyPage<
+  TModule extends Record<string, unknown>,
+  TKey extends keyof TModule,
+>(loader: () => Promise<TModule>, exportName: TKey) {
+  return lazy(async () => {
+    const mod = await loader();
+    return {
+      default: mod[exportName] as ComponentType<Record<string, never>>,
+    };
+  });
+}
+
+const TextAnalysisPage = lazyPage(
+  () => import("../pages/TextAnalysisPage"),
+  "TextAnalysisPage",
+);
+const ImageAnalysisPage = lazyPage(
+  () => import("../pages/ImageAnalysisPage"),
+  "ImageAnalysisPage",
+);
+const VideoAnalysisPage = lazyPage(
+  () => import("../pages/VideoAnalysisPage"),
+  "VideoAnalysisPage",
+);
+const AnalysisResultsPage = lazyPage(
+  () => import("../pages/AnalysisResultsPage"),
+  "AnalysisResultsPage",
+);
+const GeographicalDashboardPage = lazyPage(
+  () => import("../pages/GeographicalDashboardPage"),
+  "GeographicalDashboardPage",
+);
+const HistoryPage = lazyPage(
+  () => import("../pages/HistoryPage"),
+  "HistoryPage",
+);
+const AboutProjectPage = lazyPage(
+  () => import("../pages/AboutProjectPage"),
+  "AboutProjectPage",
+);
+
+function RouteElement({ component: Component }: { component: ComponentType }) {
+  return (
+    <Suspense
+      fallback={
+        <LoadingState
+          title="Loading view"
+          description="Preparing analysis workspace module."
+        />
+      }
+    >
+      <Component />
+    </Suspense>
+  );
+}
 
 export function AppRoutes() {
   return (
@@ -16,14 +67,38 @@ export function AppRoutes() {
       <Route element={<DashboardLayout />}>
         <Route path="/" element={<OverviewDashboardPage />} />
         <Route path="/workspace" element={<Navigate to="/" replace />} />
-        <Route path="/analyze/text" element={<TextAnalysisPage />} />
-        <Route path="/analyze/image" element={<ImageAnalysisPage />} />
-        <Route path="/analyze/video" element={<VideoAnalysisPage />} />
-        <Route path="/results" element={<AnalysisResultsPage />} />
-        <Route path="/results/:analysisId" element={<AnalysisResultsPage />} />
-        <Route path="/map" element={<GeographicalDashboardPage />} />
-        <Route path="/history" element={<HistoryPage />} />
-        <Route path="/about" element={<AboutProjectPage />} />
+        <Route
+          path="/analyze/text"
+          element={<RouteElement component={TextAnalysisPage} />}
+        />
+        <Route
+          path="/analyze/image"
+          element={<RouteElement component={ImageAnalysisPage} />}
+        />
+        <Route
+          path="/analyze/video"
+          element={<RouteElement component={VideoAnalysisPage} />}
+        />
+        <Route
+          path="/results"
+          element={<RouteElement component={AnalysisResultsPage} />}
+        />
+        <Route
+          path="/results/:analysisId"
+          element={<RouteElement component={AnalysisResultsPage} />}
+        />
+        <Route
+          path="/map"
+          element={<RouteElement component={GeographicalDashboardPage} />}
+        />
+        <Route
+          path="/history"
+          element={<RouteElement component={HistoryPage} />}
+        />
+        <Route
+          path="/about"
+          element={<RouteElement component={AboutProjectPage} />}
+        />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

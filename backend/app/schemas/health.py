@@ -40,6 +40,7 @@ class ReadinessResponse(ContractBaseModel):
     status: Literal["ready", "degraded"]
     checks: ReadinessChecks
     models_registered: int = Field(default=0, ge=0)
+    registered_roles: list[str] = Field(default_factory=list)
     timestamp: AwareDatetime
 
 

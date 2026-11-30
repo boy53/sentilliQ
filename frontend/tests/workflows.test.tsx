@@ -279,13 +279,16 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/text"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/text"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const textarea = screen.getByLabelText("Claim or article text");
+    const textarea = await screen.findByLabelText("Claim or article text");
     const validText =
       "Officials in Geneva confirmed scheduled water pipeline maintenance across three central neighborhoods today.";
     fireEvent.change(textarea, { target: { value: validText } });
@@ -320,7 +323,9 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
     );
     await waitFor(() => {
       expect(screen.getByText("Partial analysis result")).toBeInTheDocument();
-      expect(screen.getByText("Geneva (GPE)")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Geneva \(GPE · User text\)/i),
+      ).toBeInTheDocument();
     });
   });
 
@@ -398,13 +403,16 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/image"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/image"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const fileInput = screen.getByLabelText("Upload image file");
+    const fileInput = await screen.findByLabelText("Upload image file");
     const pngFile = new File(["png"], "tweet.png", { type: "image/png" });
     fireEvent.change(fileInput, { target: { files: [pngFile] } });
     fireEvent.change(screen.getByLabelText("Content type"), {
@@ -543,13 +551,16 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/video"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/video"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const fileInput = screen.getByLabelText("Upload video file");
+    const fileInput = await screen.findByLabelText("Upload video file");
     const mp4File = new File(["mp4-bytes"], "news-clip.mp4", {
       type: "video/mp4",
     });
@@ -636,7 +647,10 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={[`/results/${missingId}`]}>
+        <MemoryRouter
+          initialEntries={[`/results/${missingId}`]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,

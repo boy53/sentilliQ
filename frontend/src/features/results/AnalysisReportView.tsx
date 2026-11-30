@@ -23,8 +23,12 @@ import {
 import {
   DEFAULT_AI_DISCLAIMER,
   type AnalysisResponse,
+  type AnalysisStatus,
+  type EvidenceSource,
   type FusionResult,
+  type GeocoderProvider,
   type ModalityName,
+  type ModelMetadata,
   type ModuleStatus,
   type NLPVerdict,
   type ResolvedLocation,
@@ -73,6 +77,20 @@ const WEIGHT_TONES: Record<ModalityName, ModalityWeightSegment["tone"]> = {
   cross_modal: "indigo",
 };
 
+const GEO_PROVIDER_LABELS: Record<GeocoderProvider, string> = {
+  nominatim: "OpenStreetMap Nominatim",
+  geonamescache: "GeoNamesCache (offline)",
+  postgres_cache: "Geocoder DB cache",
+  exif_metadata: "Pillow EXIF GPS",
+  unresolved: "Unresolved",
+};
+
+const EVIDENCE_SOURCE_LABELS: Record<EvidenceSource, string> = {
+  user_text: "User text",
+  ocr_text: "OCR text",
+  combined: "User + OCR text",
+};
+
 function locationProvenanceLabel(
   provenance: ResolvedLocation["provenance"],
 ): string {
@@ -85,7 +103,106 @@ function locationProvenanceLabel(
   return "Text";
 }
 
-function resolveOverallAssessment(finalResult: FusionResult | null): string {
+function formatModelOriginLabel(
+  meta: ModelMetadata | null | undefined,
+  fallback: string,
+): string {
+  if (!meta) {
+    return fallback;
+  }
+  return `${meta.model_id} v${meta.model_version}`;
+}
+
+function formatGeoProviderLabel(provider: GeocoderProvider): string {
+  return GEO_PROVIDER_LABELS[provider] ?? provider;
+}
+
+function formatEvidenceStreamLabel(source: EvidenceSource): string {
+  return EVIDENCE_SOURCE_LABELS[source] ?? source;
+}
+
+function resolveVisionSubCheckSources(vision: VisionResult): {
+  elaSource: string;
+  exifSource: string;
+  manipulationSource: string;
+  deepfakeSource: string;
+} {
+  const metas = [vision.model_meta, ...vision.sub_models].filter(
+    (item): item is ModelMetadata => item !== null && item !== undefined,
+  );
+  const faceMeta = metas.find((m) => /face|yunet/i.test(m.model_id));
+  const deepfakeMeta = metas.find((m) => /deepfake|vit/i.test(m.model_id));
+  const manipMeta = metas.find((m) => m !== faceMeta && m !== deepfakeMeta);
+
+  const deepfakeParts = [faceMeta, deepfakeMeta]
+    .filter((item): item is ModelMetadata => Boolean(item))
+    .map((m) => formatModelOriginLabel(m, m.model_id));
+
+  return {
+    elaSource: vision.ela
+      ? `OpenCV / Pillow ELA (QF ${vision.ela.quality_factor})`
+      : "OpenCV / Pillow ELA",
+    exifSource: "Pillow EXIF parser",
+    manipulationSource: manipMeta
+      ? formatModelOriginLabel(manipMeta, manipMeta.model_id)
+      : vision.manipulation?.status === "unavailable_model"
+        ? "Unregistered (vision_manipulation)"
+        : "Manipulation classifier",
+    deepfakeSource:
+      deepfakeParts.length > 0
+        ? deepfakeParts.join(" + ")
+        : vision.deepfake?.status === "unavailable_model"
+          ? "Unregistered (face detector / deepfake)"
+          : "Face detector + deepfake model",
+  };
+}
+
+function resolveKeyFindingSource(
+  finding: string,
+  response: AnalysisResponse,
+): string {
+  const lower = finding.toLowerCase();
+  const { results, final_result: finalResult } = response;
+  const nlpLabel = formatModelOriginLabel(
+    results.nlp?.model_meta,
+    "NLP credibility",
+  );
+  const ocrLabel = formatModelOriginLabel(results.ocr?.model_meta, "EasyOCR");
+
+  if (lower.startsWith("nlp ") || lower.includes("linguistic")) {
+    return `NLP · ${nlpLabel}`;
+  }
+  if (lower.includes("media framing") || lower.includes("slant")) {
+    return `NLP framing check (${nlpLabel})`;
+  }
+  if (lower.includes("deepfake") || lower.includes("human faces")) {
+    const sub = results.vision
+      ? resolveVisionSubCheckSources(results.vision).deepfakeSource
+      : "Vision deepfake";
+    return `Vision · ${sub}`;
+  }
+  if (lower.startsWith("vision ") || lower.includes("visual")) {
+    return `Vision · ${formatModelOriginLabel(results.vision?.model_meta, "Vision forensics")}`;
+  }
+  if (lower.startsWith("ocr ")) {
+    return `OCR · ${ocrLabel}`;
+  }
+  if (lower.includes("exif gps") || lower.includes("diverge")) {
+    return "Geolocation cross-check (EXIF GPS + NER)";
+  }
+  if (lower.includes("cross-modal")) {
+    return `Cross-modal (${formatModelOriginLabel(finalResult?.cross_modal?.model_meta, "Alignment check")})`;
+  }
+  return "Score fusion aggregator";
+}
+
+function resolveOverallAssessment(
+  finalResult: FusionResult | null,
+  status: AnalysisStatus,
+): string {
+  if (status === "failed") {
+    return "Analysis failed";
+  }
   if (!finalResult) {
     return "Not scored";
   }
@@ -249,6 +366,20 @@ export function AnalysisReportView({
   );
   const timestampIso = response.completed_at ?? response.created_at;
   const reportLimitations = buildReportLimitations(response);
+  const visionSources = results.vision
+    ? resolveVisionSubCheckSources(results.vision)
+    : null;
+  const nlpCheckLabel = formatModelOriginLabel(
+    results.nlp?.model_meta,
+    "NLP credibility check",
+  );
+  const nlpNerLabel = results.nlp?.sub_models[0]
+    ? formatModelOriginLabel(results.nlp.sub_models[0], "spaCy NER")
+    : "spaCy NER";
+  const ocrCheckLabel = formatModelOriginLabel(
+    results.ocr?.model_meta,
+    "EasyOCR engine",
+  );
 
   const handleCopyId = () => {
     if (
@@ -265,8 +396,16 @@ export function AnalysisReportView({
 
   return (
     <div className="space-y-6">
-      {response.error && (
-        <ErrorAlert title="Analysis error" message={response.error.message} />
+      {(response.error || response.status === "failed") && (
+        <ErrorAlert
+          title={
+            response.status === "failed" ? "Analysis failed" : "Analysis error"
+          }
+          message={
+            response.error?.message ||
+            "The analysis failed before producing a valid verdict."
+          }
+        />
       )}
 
       {isPartial && (
@@ -316,7 +455,7 @@ export function AnalysisReportView({
               {response.cached && <Badge variant="info">Cached</Badge>}
             </div>
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-              {resolveOverallAssessment(finalResult)}
+              {resolveOverallAssessment(finalResult, response.status)}
             </h3>
           </div>
           <RiskTierBadge tier={finalResult?.risk_tier ?? null} />
@@ -487,9 +626,17 @@ export function AnalysisReportView({
               finalResult.cross_modal.summary) && (
               <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-slate-800 dark:text-slate-200">
-                    Cross-modal consistency
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      Cross-modal consistency
+                    </span>
+                    <Badge variant="outline">
+                      {formatModelOriginLabel(
+                        finalResult.cross_modal.model_meta,
+                        "Cross-modal alignment check",
+                      )}
+                    </Badge>
+                  </div>
                   <span className="tabular-nums text-slate-600 dark:text-slate-400">
                     {finalResult.cross_modal.similarity_score !== null
                       ? `Alignment ${formatScorePercent(finalResult.cross_modal.similarity_score)}`
@@ -706,9 +853,14 @@ export function AnalysisReportView({
 
                 {results.nlp.evidence_spans.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Highlighted phrases
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Highlighted phrases
+                      </p>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Produced by {nlpCheckLabel}
+                      </span>
+                    </div>
                     <ul className="space-y-1">
                       {results.nlp.evidence_spans
                         .slice(0, 5)
@@ -721,8 +873,10 @@ export function AnalysisReportView({
                               &ldquo;{span.text}&rdquo;
                             </span>{" "}
                             <span className="text-slate-500 dark:text-slate-400">
-                              ({span.signal_type.replace("_", " ")} ·{" "}
-                              {formatScorePercent(span.impact_score)})
+                              ({span.signal_type.replace(/_/g, " ")} ·{" "}
+                              {formatScorePercent(span.impact_score)} · Source:{" "}
+                              {formatEvidenceStreamLabel(span.source)} · Model:{" "}
+                              {nlpCheckLabel})
                             </span>
                           </li>
                         ))}
@@ -732,16 +886,22 @@ export function AnalysisReportView({
 
                 {results.nlp.entities.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Named entities
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Named entities
+                      </p>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Check: {nlpNerLabel}
+                      </span>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {results.nlp.entities.slice(0, 12).map((ent, idx) => (
                         <Badge
                           key={`${ent.text}-${ent.start_char}-${idx}`}
                           variant={ent.is_geographic ? "info" : "outline"}
                         >
-                          {ent.text} ({ent.label})
+                          {ent.text} ({ent.label} ·{" "}
+                          {formatEvidenceStreamLabel(ent.source)})
                         </Badge>
                       ))}
                     </div>
@@ -838,31 +998,46 @@ export function AnalysisReportView({
                     <dt className="text-slate-500 dark:text-slate-400">
                       Manipulation score
                     </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
-                      {results.vision.manipulation?.manipulation_score !==
-                        null &&
-                      results.vision.manipulation?.manipulation_score !==
-                        undefined
-                        ? formatScorePercent(
-                            results.vision.manipulation.manipulation_score,
-                          )
-                        : "Unavailable"}
+                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                      <span className="tabular-nums">
+                        {results.vision.manipulation?.manipulation_score !==
+                          null &&
+                        results.vision.manipulation?.manipulation_score !==
+                          undefined
+                          ? formatScorePercent(
+                              results.vision.manipulation.manipulation_score,
+                            )
+                          : "Unavailable"}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                        Check:{" "}
+                        {visionSources?.manipulationSource ??
+                          "Manipulation classifier"}
+                      </span>
                     </dd>
                   </div>
                   <div>
                     <dt className="text-slate-500 dark:text-slate-400">
                       Deepfake score
                     </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
-                      {results.vision.deepfake?.deepfake_score !== null &&
-                      results.vision.deepfake?.deepfake_score !== undefined
-                        ? formatScorePercent(
-                            results.vision.deepfake.deepfake_score,
-                          )
-                        : results.vision.deepfake?.faces_detected === 0 &&
-                            results.vision.deepfake.status === "missing_results"
-                          ? "No faces detected"
-                          : "Unavailable"}
+                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                      <span className="tabular-nums">
+                        {results.vision.deepfake?.deepfake_score !== null &&
+                        results.vision.deepfake?.deepfake_score !== undefined
+                          ? formatScorePercent(
+                              results.vision.deepfake.deepfake_score,
+                            )
+                          : results.vision.deepfake?.faces_detected === 0 &&
+                              results.vision.deepfake.status ===
+                                "missing_results"
+                            ? "No faces detected"
+                            : "Unavailable"}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                        Check:{" "}
+                        {visionSources?.deepfakeSource ??
+                          "Face detector + deepfake model"}
+                      </span>
                     </dd>
                   </div>
                 </dl>
@@ -876,7 +1051,8 @@ export function AnalysisReportView({
                       </span>
                       {results.vision.ela.summary
                         ? ` · ${results.vision.ela.summary}`
-                        : ""}
+                        : ""}{" "}
+                      · Check: {visionSources?.elaSource ?? "ELA check"}
                     </p>
                     {getSafeElaArtifactUrl(results.vision.ela.artifact_url) && (
                       <a
@@ -911,7 +1087,9 @@ export function AnalysisReportView({
                           ({results.vision.exif.gps.latitude.toFixed(4)},{" "}
                           {results.vision.exif.gps.longitude.toFixed(4)})
                         </span>
-                      )}
+                      )}{" "}
+                      · Check:{" "}
+                      {visionSources?.exifSource ?? "Pillow EXIF parser"}
                     </div>
                     {results.vision.exif.anomaly_notes.length > 0 && (
                       <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
@@ -926,9 +1104,16 @@ export function AnalysisReportView({
                 {results.vision.deepfake &&
                   results.vision.deepfake.flagged_frames.length > 0 && (
                     <div className="space-y-1 text-xs">
-                      <p className="font-medium text-slate-700 dark:text-slate-300">
-                        Flagged frames
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium text-slate-700 dark:text-slate-300">
+                          Flagged frames
+                        </p>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Check:{" "}
+                          {visionSources?.deepfakeSource ??
+                            "Face detector + deepfake model"}
+                        </span>
+                      </div>
                       <ul className="space-y-1 text-slate-500 dark:text-slate-400">
                         {results.vision.deepfake.flagged_frames.map((frame) => (
                           <li key={frame.frame_index} className="tabular-nums">
@@ -1003,6 +1188,7 @@ export function AnalysisReportView({
                 </div>
 
                 <div className="flex flex-wrap gap-4 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  <span>Engine: {ocrCheckLabel}</span>
                   <span>{results.ocr.alphabetic_token_count} words</span>
                   <span>{results.ocr.frames_sampled} frames sampled</span>
                   <span>{results.ocr.regions.length} text regions</span>
@@ -1100,7 +1286,8 @@ export function AnalysisReportView({
                           <p className="text-slate-500 dark:text-slate-400">
                             Mention: {loc.surface_form} ·{" "}
                             {locationProvenanceLabel(loc.provenance)} ·{" "}
-                            {loc.entity_type} · Confidence{" "}
+                            {loc.entity_type} · Check:{" "}
+                            {formatGeoProviderLabel(loc.provider)} · Confidence{" "}
                             {formatScorePercent(loc.confidence)}
                           </p>
                         </div>
@@ -1115,7 +1302,9 @@ export function AnalysisReportView({
                         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-500 dark:text-slate-400"
                       >
                         <span>
-                          {u.surface_form} (unresolved · {u.reason})
+                          {u.surface_form} (unresolved · {u.reason} · Check:{" "}
+                          {locationProvenanceLabel(u.provenance)}{" "}
+                          {u.entity_type})
                         </span>
                         <span>No coordinates</span>
                       </li>
@@ -1193,13 +1382,21 @@ export function AnalysisReportView({
           )}
 
           {finalResult && finalResult.key_findings.length > 0 && (
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <p className="font-medium text-slate-700 dark:text-slate-300">
                 Key findings
               </p>
-              <ul className="list-disc space-y-1 pl-4">
+              <ul className="space-y-1.5">
                 {finalResult.key_findings.map((finding) => (
-                  <li key={finding}>{finding}</li>
+                  <li
+                    key={finding}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800"
+                  >
+                    <span>{finding}</span>
+                    <Badge variant="outline">
+                      {resolveKeyFindingSource(finding, response)}
+                    </Badge>
+                  </li>
                 ))}
               </ul>
             </div>

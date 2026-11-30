@@ -3,9 +3,9 @@ import axios, { AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 export const API_TIMEOUTS = {
   DEFAULT: 30_000,
   HEALTH: 10_000,
-  TEXT_ANALYSIS: 35_000,
-  IMAGE_ANALYSIS: 65_000,
-  VIDEO_ANALYSIS: 150_000,
+  TEXT_ANALYSIS: 95_000,
+  IMAGE_ANALYSIS: 125_000,
+  VIDEO_ANALYSIS: 190_000,
 } as const;
 
 export function resolveApiBaseUrl(rawUrl?: string): string {

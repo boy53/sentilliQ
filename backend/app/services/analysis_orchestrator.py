@@ -7,6 +7,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from contextlib import AbstractContextManager
 from pathlib import Path
+from threading import Event
 from typing import TypeVar
 from uuid import UUID, uuid4
 
@@ -80,6 +81,15 @@ from shared.interfaces import (
 _T = TypeVar("_T")
 _PREDICTIVE_STATUSES = frozenset({ModuleStatus.SUCCESS, ModuleStatus.LOW_CONFIDENCE})
 logger = get_logger(__name__)
+
+
+class _AnalysisCancelledError(Exception):
+    """Raised internally when the outer request deadline expires before completion."""
+
+
+def _raise_if_cancelled(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise _AnalysisCancelledError()
 
 
 def _make_failure_error(exc: Exception) -> ErrorDetail:
@@ -274,11 +284,64 @@ class AnalysisOrchestrator:
         except Exception:
             pass
 
+    def _raise_if_total_inference_failure(
+        self,
+        *,
+        analysis_id: UUID,
+        input_type: InputType,
+        started: float,
+        nlp_res: NLPResult,
+        fusion_overall_risk_score: float | None,
+        vision_res: VisionResult | None = None,
+    ) -> None:
+        if fusion_overall_risk_score is not None:
+            return
+
+        if input_type == InputType.TEXT:
+            failed_modules: list[tuple[str, ErrorDetail | None]] = (
+                [("NLP", nlp_res.error)] if nlp_res.status == ModuleStatus.FAILURE else []
+            )
+        else:
+            failed_modules = (
+                [("Vision", vision_res.error), ("NLP", nlp_res.error)]
+                if (
+                    vision_res is not None
+                    and vision_res.status == ModuleStatus.FAILURE
+                    and nlp_res.status == ModuleStatus.FAILURE
+                )
+                else []
+            )
+
+        if not failed_modules:
+            return
+
+        timed_out = any(
+            err is not None and err.code == ErrorCode.INFERENCE_TIMEOUT for _, err in failed_modules
+        )
+        details = "; ".join(
+            f"{name}: {err.message}" if err is not None and err.message else f"{name}: failed"
+            for name, err in failed_modules
+        )
+        message = f"Analysis failed because inference could not produce a verdict ({details})."
+        elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
+        err_code = ErrorCode.INFERENCE_TIMEOUT if timed_out else ErrorCode.INFERENCE_FAILURE
+        self._mark_failed_safe(
+            analysis_id,
+            error_code=err_code,
+            message=message,
+            retryable=True,
+            elapsed_ms=elapsed_ms,
+        )
+        if timed_out:
+            raise InferenceTimeoutError(message=message, analysis_id=analysis_id)
+        raise InferenceExecutionError(message=message, analysis_id=analysis_id)
+
     def _execute_text_sync(
         self,
         request: TextAnalysisCreateRequest,
         *,
         tracked_id: list[UUID],
+        cancel_event: Event | None = None,
     ) -> AnalysisResponse:
         started = time.perf_counter()
         if request.input_type != InputType.TEXT:
@@ -341,11 +404,13 @@ class AnalysisOrchestrator:
             )
 
         mod_timeout = self._settings.module_timeout_seconds
+        _raise_if_cancelled(cancel_event)
         nlp_res = _run_with_timeout(
             lambda: self._nlp.analyze(user_text=cleaned_text, ocr_text=None),
             timeout_seconds=mod_timeout,
             on_failure=_fallback_nlp,
         )
+        _raise_if_cancelled(cancel_event)
         passed_entities = nlp_res.entities if nlp_res.sub_models else None
         geo_res = _run_with_timeout(
             lambda: self._geo.analyze(
@@ -357,6 +422,7 @@ class AnalysisOrchestrator:
             timeout_seconds=mod_timeout,
             on_failure=_fallback_geo,
         )
+        _raise_if_cancelled(cancel_event)
 
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
@@ -365,6 +431,14 @@ class AnalysisOrchestrator:
             geolocation=geo_res,
             cross_modal=None,
             ocr_text_analyzed_by_nlp=False,
+        )
+        _raise_if_cancelled(cancel_event)
+        self._raise_if_total_inference_failure(
+            analysis_id=analysis_id,
+            input_type=InputType.TEXT,
+            started=started,
+            nlp_res=nlp_res,
+            fusion_overall_risk_score=fusion_res.overall_risk_score,
         )
         elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
         completed_at = max(utc_now(), created_at)
@@ -391,6 +465,7 @@ class AnalysisOrchestrator:
         )
 
         with self._open_session() as db:
+            _raise_if_cancelled(cancel_event)
             mod_repo = ModuleResultRepository(db)
             nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
             self._persist_module_result(
@@ -433,6 +508,7 @@ class AnalysisOrchestrator:
         source_context: str | None,
         skip_cache: bool,
         tracked_id: list[UUID],
+        cancel_event: Event | None = None,
     ) -> AnalysisResponse:
         started = time.perf_counter()
         if input_type not in {InputType.IMAGE, InputType.MEME, InputType.SCREENSHOT}:
@@ -552,6 +628,8 @@ class AnalysisOrchestrator:
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
 
+            _raise_if_cancelled(cancel_event)
+
             if vision_res.ela is not None and vision_res.ela.artifact_url:
                 temp_ela_candidate = Path(vision_res.ela.artifact_url)
                 if not temp_ela_candidate.is_file():
@@ -566,6 +644,7 @@ class AnalysisOrchestrator:
                     updated_ela = vision_res.ela.model_copy(update={"artifact_url": ela_public_url})
                     vision_res = vision_res.model_copy(update={"ela": updated_ela})
 
+        _raise_if_cancelled(cancel_event)
         with self._open_session() as db:
             if ela_storage_key is not None:
                 UploadedFileMetadataRepository(db).update_ela_storage_key(
@@ -580,11 +659,13 @@ class AnalysisOrchestrator:
             )
 
         forwarded_ocr = select_forwardable_ocr_text(ocr_res)
+        _raise_if_cancelled(cancel_event)
         nlp_res = _run_with_timeout(
             lambda: self._nlp.analyze(user_text=cleaned_caption, ocr_text=forwarded_ocr),
             timeout_seconds=mod_timeout,
             on_failure=_fallback_nlp,
         )
+        _raise_if_cancelled(cancel_event)
         ocr_in_nlp = bool(forwarded_ocr and nlp_res.status in _PREDICTIVE_STATUSES)
         exif_gps = vision_res.exif.gps if (vision_res.exif and vision_res.exif.gps) else None
         passed_entities = nlp_res.entities if nlp_res.sub_models else None
@@ -598,6 +679,7 @@ class AnalysisOrchestrator:
             timeout_seconds=mod_timeout,
             on_failure=_fallback_geo,
         )
+        _raise_if_cancelled(cancel_event)
 
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
@@ -606,6 +688,15 @@ class AnalysisOrchestrator:
             geolocation=geo_res,
             cross_modal=None,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
+        )
+        _raise_if_cancelled(cancel_event)
+        self._raise_if_total_inference_failure(
+            analysis_id=analysis_id,
+            input_type=input_type,
+            started=started,
+            nlp_res=nlp_res,
+            vision_res=vision_res,
+            fusion_overall_risk_score=fusion_res.overall_risk_score,
         )
         elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
         completed_at = max(utc_now(), created_at)
@@ -637,6 +728,7 @@ class AnalysisOrchestrator:
         )
 
         with self._open_session() as db:
+            _raise_if_cancelled(cancel_event)
             mod_repo = ModuleResultRepository(db)
             nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
             self._persist_module_result(
@@ -723,6 +815,7 @@ class AnalysisOrchestrator:
         source_context: str | None,
         skip_cache: bool,
         tracked_id: list[UUID],
+        cancel_event: Event | None = None,
     ) -> AnalysisResponse:
         started = time.perf_counter()
         reject_null_bytes(text, field_name="text")
@@ -844,6 +937,7 @@ class AnalysisOrchestrator:
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
 
+        _raise_if_cancelled(cancel_event)
         with self._open_session() as db:
             AnalysisRepository(db).update_stage(
                 analysis_id,
@@ -853,11 +947,13 @@ class AnalysisOrchestrator:
             )
 
         forwarded_ocr = select_forwardable_ocr_text(ocr_res)
+        _raise_if_cancelled(cancel_event)
         nlp_res = _run_with_timeout(
             lambda: self._nlp.analyze(user_text=cleaned_caption, ocr_text=forwarded_ocr),
             timeout_seconds=mod_timeout,
             on_failure=_fallback_nlp,
         )
+        _raise_if_cancelled(cancel_event)
         ocr_in_nlp = bool(forwarded_ocr and nlp_res.status in _PREDICTIVE_STATUSES)
         passed_entities = nlp_res.entities if nlp_res.sub_models else None
         geo_res = _run_with_timeout(
@@ -870,6 +966,7 @@ class AnalysisOrchestrator:
             timeout_seconds=mod_timeout,
             on_failure=_fallback_geo,
         )
+        _raise_if_cancelled(cancel_event)
 
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
@@ -878,6 +975,15 @@ class AnalysisOrchestrator:
             geolocation=geo_res,
             cross_modal=None,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
+        )
+        _raise_if_cancelled(cancel_event)
+        self._raise_if_total_inference_failure(
+            analysis_id=analysis_id,
+            input_type=InputType.VIDEO,
+            started=started,
+            nlp_res=nlp_res,
+            vision_res=vision_res,
+            fusion_overall_risk_score=fusion_res.overall_risk_score,
         )
         elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
         completed_at = max(utc_now(), created_at)
@@ -909,6 +1015,7 @@ class AnalysisOrchestrator:
         )
 
         with self._open_session() as db:
+            _raise_if_cancelled(cancel_event)
             mod_repo = ModuleResultRepository(db)
             nlp_risk = nlp_res.credibility.risk_score if nlp_res.credibility is not None else None
             self._persist_module_result(
@@ -956,6 +1063,7 @@ class AnalysisOrchestrator:
     async def analyze_text(self, request: TextAnalysisCreateRequest) -> AnalysisResponse:
         """Execute text workflow off the event loop with configured request timeout."""
         tracked_id: list[UUID] = []
+        cancel_event = Event()
         started = time.perf_counter()
         try:
             return await asyncio.wait_for(
@@ -963,10 +1071,12 @@ class AnalysisOrchestrator:
                     self._execute_text_sync,
                     request,
                     tracked_id=tracked_id,
+                    cancel_event=cancel_event,
                 ),
                 timeout=self._settings.text_analysis_timeout_seconds,
             )
         except TimeoutError as exc:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             self._mark_failed_safe(
@@ -981,8 +1091,10 @@ class AnalysisOrchestrator:
                 analysis_id=aid,
             ) from exc
         except AppError:
+            cancel_event.set()
             raise
         except SQLAlchemyError as exc:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             self._mark_failed_safe(
@@ -1001,6 +1113,7 @@ class AnalysisOrchestrator:
                 details={"reason": type(exc).__name__},
             ) from exc
         except Exception:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             logger.exception(
@@ -1018,6 +1131,8 @@ class AnalysisOrchestrator:
                 message="Text analysis failed due to an unexpected runtime error.",
                 analysis_id=aid,
             ) from None
+        finally:
+            cancel_event.set()
 
     async def analyze_image(
         self,
@@ -1032,6 +1147,7 @@ class AnalysisOrchestrator:
     ) -> AnalysisResponse:
         """Execute image workflow off the event loop with configured request timeout."""
         tracked_id: list[UUID] = []
+        cancel_event = Event()
         started = time.perf_counter()
         try:
             return await asyncio.wait_for(
@@ -1045,10 +1161,12 @@ class AnalysisOrchestrator:
                     source_context=source_context,
                     skip_cache=skip_cache,
                     tracked_id=tracked_id,
+                    cancel_event=cancel_event,
                 ),
                 timeout=self._settings.image_analysis_timeout_seconds,
             )
         except TimeoutError as exc:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             self._mark_failed_safe(
@@ -1063,8 +1181,10 @@ class AnalysisOrchestrator:
                 analysis_id=aid,
             ) from exc
         except AppError:
+            cancel_event.set()
             raise
         except SQLAlchemyError as exc:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             self._mark_failed_safe(
@@ -1083,6 +1203,7 @@ class AnalysisOrchestrator:
                 details={"reason": type(exc).__name__},
             ) from exc
         except Exception:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             logger.exception(
@@ -1100,6 +1221,8 @@ class AnalysisOrchestrator:
                 message="Image analysis failed due to an unexpected runtime error.",
                 analysis_id=aid,
             ) from None
+        finally:
+            cancel_event.set()
 
     async def analyze_video(
         self,
@@ -1113,6 +1236,7 @@ class AnalysisOrchestrator:
     ) -> AnalysisResponse:
         """Execute video workflow off the event loop with configured request timeout."""
         tracked_id: list[UUID] = []
+        cancel_event = Event()
         started = time.perf_counter()
         try:
             return await asyncio.wait_for(
@@ -1125,10 +1249,12 @@ class AnalysisOrchestrator:
                     source_context=source_context,
                     skip_cache=skip_cache,
                     tracked_id=tracked_id,
+                    cancel_event=cancel_event,
                 ),
                 timeout=self._settings.video_analysis_timeout_seconds,
             )
         except TimeoutError as exc:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             self._mark_failed_safe(
@@ -1143,8 +1269,10 @@ class AnalysisOrchestrator:
                 analysis_id=aid,
             ) from exc
         except AppError:
+            cancel_event.set()
             raise
         except SQLAlchemyError as exc:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             self._mark_failed_safe(
@@ -1163,6 +1291,7 @@ class AnalysisOrchestrator:
                 details={"reason": type(exc).__name__},
             ) from exc
         except Exception:
+            cancel_event.set()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             aid = tracked_id[0] if tracked_id else None
             logger.exception(
@@ -1180,6 +1309,8 @@ class AnalysisOrchestrator:
                 message="Video analysis failed due to an unexpected runtime error.",
                 analysis_id=aid,
             ) from None
+        finally:
+            cancel_event.set()
 
     def _list_analyses_sync(self, query: AnalysisHistoryQuery) -> AnalysisHistory:
         reject_null_bytes(query.search, field_name="search")

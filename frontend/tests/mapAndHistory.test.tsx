@@ -176,15 +176,21 @@ describe("Leaflet geographical map and analysis history features", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={[`/map?analysisId=${reportId}`]}>
+        <MemoryRouter
+          initialEntries={[`/map?analysisId=${reportId}`]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("Geneva, Switzerland")).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText("Geneva, Switzerland")).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
 
     // Mandatory disclaimer explaining markers represent mentioned/metadata locations
     expect(
@@ -249,7 +255,10 @@ describe("Leaflet geographical map and analysis history features", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={[`/map?analysisId=${emptyGeoId}`]}>
+        <MemoryRouter
+          initialEntries={[`/map?analysisId=${emptyGeoId}`]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -335,7 +344,10 @@ describe("Leaflet geographical map and analysis history features", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/history"]}>
+        <MemoryRouter
+          initialEntries={["/history"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,

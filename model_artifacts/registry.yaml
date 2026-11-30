@@ -11,3 +11,25 @@ models:
     is_baseline: false
     calibrated: true
     license: Research-only training corpus (LIAR); Apache-2.0 base architecture (TinyBERT_General_4L_312D)
+  vision_face_detector:
+    model_id: yunet-face-detector
+    version: 2023mar
+    task: face_detection
+    runtime: onnx
+    path: vision/yunet_face_detector
+    weights_sha256: 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+    base_model: null
+    is_baseline: true
+    calibrated: false
+    license: MIT (OpenCV Zoo YuNet)
+  vision_deepfake:
+    model_id: vit-deepfake-vs-real-baseline
+    version: 1.0.0
+    task: deepfake
+    runtime: pytorch
+    path: vision/vit_deepfake_baseline
+    weights_sha256: b38e7d3de2be44b224cb4cffe881a0c4b75f7283c5d4a2017fbadd58bd41fdef
+    base_model: dima806/deepfake_vs_real_image_detection
+    is_baseline: true
+    calibrated: false
+    license: Apache-2.0 (per Hugging Face model card)

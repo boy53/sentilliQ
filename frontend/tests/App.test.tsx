@@ -100,7 +100,9 @@ describe("Application shell, navigation, and routing", () => {
   it("renders all navigation links and real Overview Dashboard counts", async () => {
     render(
       <AppProviders>
-        <MemoryRouter>
+        <MemoryRouter
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -153,7 +155,10 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/"]}>
+        <MemoryRouter
+          initialEntries={["/"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -171,19 +176,21 @@ describe("Application shell, navigation, and routing", () => {
 
     fireEvent.click(within(nav).getByRole("link", { name: /^Geography$/i }));
     expect(
-      screen.getByRole("heading", { name: "Locations" }),
+      await screen.findByRole("heading", { name: "Locations" }),
     ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole("link", { name: /^About$/i }));
     expect(
-      screen.getByRole("heading", { name: /About project/i }),
+      await screen.findByRole("heading", { name: /About project/i }),
     ).toBeInTheDocument();
   });
 
   it("opens and closes the responsive mobile navigation drawer via Escape key", async () => {
     render(
       <AppProviders>
-        <MemoryRouter>
+        <MemoryRouter
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -217,7 +224,10 @@ describe("Application shell, navigation, and routing", () => {
   it("renders NotFoundPage on unknown routes", async () => {
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/unknown-route"]}>
+        <MemoryRouter
+          initialEntries={["/unknown-route"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -248,7 +258,10 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/"]}>
+        <MemoryRouter
+          initialEntries={["/"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -364,7 +377,10 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/"]}>
+        <MemoryRouter
+          initialEntries={["/"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -389,5 +405,37 @@ describe("Application shell, navigation, and routing", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Credibility 80.0%")).toBeInTheDocument();
     expect(screen.getByText("Credibility Unavailable")).toBeInTheDocument();
+  });
+
+  it("reports per-modality model readiness truthfully using registered_roles", async () => {
+    vi.spyOn(healthService, "fetchReadinessStatus").mockResolvedValue({
+      status: "ready",
+      checks: {
+        database: "connected",
+        database_latency_ms: 3.1,
+        model_registry: "loaded",
+      },
+      models_registered: 1,
+      registered_roles: ["nlp_credibility"],
+      timestamp: "2026-11-29T12:00:00Z",
+    });
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Trained model loaded")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("Image checks (ELA, EXIF) only"),
+    ).toBeInTheDocument();
   });
 });

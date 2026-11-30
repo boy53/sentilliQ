@@ -612,6 +612,21 @@ def test_validation_partial_failure_timeout_and_non_blocking_event_loop(tmp_path
             assert timed_out.status_code == 504
             assert timed_out.json()["error"]["code"] == "INFERENCE_TIMEOUT"
 
+            # Cancelled worker thread must not overwrite timed-out FAILED record.
+            time.sleep(0.45)
+            after_timeout_list = client.get(
+                "/api/v1/analyses",
+                params={"search": "Timeout check article"},
+            )
+            assert after_timeout_list.status_code == 200
+            timed_items = after_timeout_list.json()["items"]
+            assert len(timed_items) == 1
+            assert timed_items[0]["status"] == "failed"
+            timed_detail = client.get(f"/api/v1/analyses/{timed_items[0]['analysis_id']}")
+            assert timed_detail.status_code == 200
+            assert timed_detail.json()["status"] == "failed"
+            assert timed_detail.json()["error"]["code"] == "INFERENCE_TIMEOUT"
+
         # Non-blocking event loop verification via concurrent httpx AsyncClient requests.
         app.state.settings.text_analysis_timeout_seconds = 10.0  # type: ignore[misc]
         stub_nlp.delay_seconds = 0.30
@@ -642,6 +657,74 @@ def test_validation_partial_failure_timeout_and_non_blocking_event_loop(tmp_path
         assert analyze_code == 200
         assert health_code == 200
         assert health_elapsed < 0.20
+    finally:
+        app.dependency_overrides.clear()
+        dispose_engine()
+
+
+def test_total_inference_failure_returns_error_instead_of_200(tmp_path: Path) -> None:
+    """When inference fails across all scoring modules, endpoints return 500 and persist FAILED."""
+
+    class _CrashingNLP:
+        def analyze(self, *, user_text: str | None, ocr_text: str | None = None) -> NLPResult:
+            del user_text, ocr_text
+            raise RuntimeError("Simulated NLP model crash")
+
+    class _CrashingOCR:
+        def extract(
+            self,
+            media_path: Path,
+            *,
+            input_type: InputType = InputType.IMAGE,
+            declared_mime_type: str | None = None,
+            shared_frames: Sequence[SampledFrame] | None = None,
+            languages: Sequence[str] | None = None,
+        ) -> OCRResult:
+            del media_path, input_type, declared_mime_type, shared_frames, languages
+            raise RuntimeError("Simulated OCR engine crash")
+
+    from ai.fusion.inference.service import FusionService
+    from ai.vision.video.sampler_service import OpenCVVideoFrameSampler
+
+    app, _ = _setup_test_app(tmp_path)
+    app.dependency_overrides[get_nlp_service] = lambda: _CrashingNLP()
+    app.dependency_overrides[get_vision_service] = lambda: _StubVision(crash=True)
+    app.dependency_overrides[get_ocr_service] = lambda: _CrashingOCR()
+    app.dependency_overrides[get_geolocation_service] = lambda: _StubGeo()
+    app.dependency_overrides[get_fusion_service] = lambda: FusionService()
+    app.dependency_overrides[get_video_frame_sampler] = lambda: OpenCVVideoFrameSampler()
+
+    try:
+        with TestClient(app) as client:
+            text_err = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": (
+                        "Total failure check statement submitted from Geneva to verify non-200 "
+                        "error handling on complete NLP failure."
+                    )
+                },
+            )
+            assert text_err.status_code == 500
+            t_body = text_err.json()
+            assert t_body["error"]["code"] == "INFERENCE_FAILURE"
+            assert "NLP" in t_body["error"]["message"]
+            t_aid = t_body["analysis_id"]
+            assert t_aid is not None
+            persisted_text = client.get(f"/api/v1/analyses/{t_aid}")
+            assert persisted_text.status_code == 200
+            assert persisted_text.json()["status"] == "failed"
+            assert persisted_text.json()["error"]["code"] == "INFERENCE_FAILURE"
+
+            img_err = client.post(
+                "/api/v1/analyze/image",
+                files={"file": ("crash.jpg", _make_jpeg_bytes(with_exif_gps=False), "image/jpeg")},
+            )
+            assert img_err.status_code == 500
+            i_body = img_err.json()
+            assert i_body["error"]["code"] == "INFERENCE_FAILURE"
+            assert "Vision" in i_body["error"]["message"]
+            assert "NLP" in i_body["error"]["message"]
     finally:
         app.dependency_overrides.clear()
         dispose_engine()

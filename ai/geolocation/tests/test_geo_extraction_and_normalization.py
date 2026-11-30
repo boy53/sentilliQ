@@ -31,6 +31,10 @@ def test_normalize_place_name_and_plausibility_rejects_non_places() -> None:
     assert is_plausible_location_mention("98%") is False
     assert is_plausible_location_mention("Retweet") is False
     assert is_plausible_location_mention("X") is False
+    assert is_plausible_location_mention("AI") is False
+    assert is_plausible_location_mention("LLM") is False
+    assert is_plausible_location_mention("OCR") is False
+    assert is_plausible_location_mention("NLP") is False
 
 
 def test_filter_named_entities_rejects_non_location_entity_labels() -> None:

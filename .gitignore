@@ -50,11 +50,18 @@ model_artifacts/**/*.onnx
 model_artifacts/**/*.bin
 model_artifacts/**/*.safetensors
 model_artifacts/**/*.ckpt
+model_artifacts/**/.cache/
+model_artifacts/**/checkpoint-*/
+model_artifacts/ocr/easyocr/
+model_artifacts/vision/yunet_face_detector/
+model_artifacts/vision/vit_deepfake_baseline/
 
-# Local Media & Runtime Storage
+# Local Media, Logs & Runtime Storage
 storage/
 media/
 uploads/
+tmp_*.log
+tmp_*.db
 
 # OS & IDE
 .DS_Store

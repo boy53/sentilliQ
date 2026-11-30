@@ -55,8 +55,20 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             "app_version": active_settings.app_version,
             "api_v1_prefix": active_settings.api_v1_prefix,
             "openapi_enabled": active_settings.openapi_enabled,
+            "warmup_on_startup": active_settings.warmup_on_startup,
         },
     )
+    if active_settings.warmup_on_startup and "pytest" not in sys.modules:
+        from threading import Thread
+
+        from app.dependencies.services import warm_up_services
+
+        Thread(
+            target=warm_up_services,
+            args=(active_settings,),
+            name="ml-warmup",
+            daemon=True,
+        ).start()
     yield
     dispose_engine()
     logger.info("Backend application shutting down")

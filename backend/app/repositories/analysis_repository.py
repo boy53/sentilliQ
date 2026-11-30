@@ -106,8 +106,8 @@ class AnalysisRepository(BaseRepository):
         """Update execution lifecycle status, stage, and progress percentage."""
         with self._db_op() as session:
             record = session.get(Analysis, analysis_id)
-            if record is None:
-                return None
+            if record is None or record.status == AnalysisStatus.FAILED:
+                return record
             record.status = status
             record.stage = stage
             record.progress_percent = progress_percent
@@ -132,8 +132,8 @@ class AnalysisRepository(BaseRepository):
         """Persist final aggregated results and transition an Analysis to terminal completion."""
         with self._db_op() as session:
             record = session.get(Analysis, analysis_id)
-            if record is None:
-                return None
+            if record is None or record.status == AnalysisStatus.FAILED:
+                return record
             now = utc_now()
             resolved_completed = max(completed_at or now, record.created_at)
             record.status = status

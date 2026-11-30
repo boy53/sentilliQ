@@ -79,5 +79,6 @@ class HealthService:
                 model_registry=registry.status,
             ),
             models_registered=registry.models_registered,
+            registered_roles=list(registry.registered_roles),
             timestamp=utc_now(),
         )

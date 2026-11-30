@@ -399,7 +399,21 @@ export function OverviewDashboardFeature() {
 
   const dbConnected = readiness?.checks.database === "connected";
   const modelsRegistered = readiness?.models_registered ?? 0;
+  const registeredRoles = readiness?.registered_roles;
   const registryLoaded = readiness?.checks.model_registry === "loaded";
+  const hasNlpRole =
+    registeredRoles !== undefined
+      ? registeredRoles.some((role) => role.startsWith("nlp_"))
+      : modelsRegistered > 0;
+  const hasVisionManipulation =
+    registeredRoles !== undefined
+      ? registeredRoles.includes("vision_manipulation")
+      : modelsRegistered >= 2;
+  const hasVisionDeepfake =
+    registeredRoles !== undefined
+      ? registeredRoles.includes("vision_deepfake")
+      : false;
+  const hasAnyVisionClassifier = hasVisionManipulation || hasVisionDeepfake;
 
   const moduleReadinessRows: Array<{
     name: string;
@@ -507,18 +521,39 @@ export function OverviewDashboardFeature() {
               },
             ]
           : [
-              {
-                name: "NLP classification",
-                detail: "Trained model loaded",
-                badge: "Ready",
-                variant: "success",
-              },
-              {
-                name: "Vision classification",
-                detail: "Trained model loaded",
-                badge: "Ready",
-                variant: "success",
-              },
+              hasNlpRole
+                ? {
+                    name: "NLP classification",
+                    detail: "Trained model loaded",
+                    badge: "Ready",
+                    variant: "success",
+                  }
+                : {
+                    name: "NLP classification",
+                    detail: "No trained model loaded",
+                    badge: "Model unavailable",
+                    variant: "neutral",
+                  },
+              hasVisionManipulation
+                ? {
+                    name: "Vision classification",
+                    detail: "Trained model loaded",
+                    badge: "Ready",
+                    variant: "success",
+                  }
+                : hasAnyVisionClassifier
+                  ? {
+                      name: "Vision classification",
+                      detail: "Deepfake baseline + ELA/EXIF",
+                      badge: "Baseline",
+                      variant: "warning",
+                    }
+                  : {
+                      name: "Vision classification",
+                      detail: "Image checks (ELA, EXIF) only",
+                      badge: "Model unavailable",
+                      variant: "neutral",
+                    },
               {
                 name: "OCR extraction",
                 detail: "Active",

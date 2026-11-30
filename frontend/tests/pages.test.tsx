@@ -246,13 +246,16 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/text"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/text"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const textarea = screen.getByLabelText("Claim or article text");
+    const textarea = await screen.findByLabelText("Claim or article text");
     fireEvent.change(textarea, { target: { value: "Too short text" } });
     expect(screen.getByText(/14 \/ 10,000 characters/i)).toBeInTheDocument();
 
@@ -275,6 +278,8 @@ describe("Application workflows and pages", () => {
       expect(
         screen.getByRole("link", { name: /Open full results report/i }),
       ).toBeInTheDocument();
+      expect(screen.getByText("Analysis ID")).toBeInTheDocument();
+      expect(screen.getByText("NLP classification")).toBeInTheDocument();
     });
   });
 
@@ -288,13 +293,16 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/image"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/image"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const fileInput = screen.getByLabelText("Upload image file");
+    const fileInput = await screen.findByLabelText("Upload image file");
 
     const invalidFile = new File(["hello"], "notes.txt", {
       type: "text/plain",
@@ -319,6 +327,9 @@ describe("Application workflows and pages", () => {
       expect(
         screen.getByRole("link", { name: /Open full results report/i }),
       ).toBeInTheDocument();
+      expect(screen.getByText("Analysis ID")).toBeInTheDocument();
+      expect(screen.getByText("Vision classification")).toBeInTheDocument();
+      expect(screen.getByText("OCR extracted text")).toBeInTheDocument();
     });
   });
 
@@ -329,13 +340,16 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/video"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/video"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const fileInput = screen.getByLabelText("Upload video file");
+    const fileInput = await screen.findByLabelText("Upload video file");
     const validVideo = new File(["mp4-bytes"], "clip.mp4", {
       type: "video/mp4",
     });
@@ -363,6 +377,7 @@ describe("Application workflows and pages", () => {
       <AppProviders>
         <MemoryRouter
           initialEntries={["/results/4e9b6f18-88c1-4a77-8a11-1c9d4e7f2a01"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <AppRoutes />
         </MemoryRouter>
@@ -382,6 +397,16 @@ describe("Application workflows and pages", () => {
     expect(screen.getByText("Geneva, Switzerland")).toBeInTheDocument();
     expect(screen.getByText("Location conflict")).toBeInTheDocument();
     expect(screen.getByText("Notes and limitations")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Produced by deberta-v3-small-credibility v1.0.0/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Engine: easyocr-en-baseline v1.7.0/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/OpenStreetMap Nominatim/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/NLP · deberta-v3-small-credibility v1.0.0/i),
+    ).toBeInTheDocument();
     expect(
       screen.getAllByText(/probabilistic linguistic and forensic indicators/i)
         .length,
@@ -420,7 +445,10 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/history"]}>
+        <MemoryRouter
+          initialEntries={["/history"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -444,7 +472,7 @@ describe("Application workflows and pages", () => {
     });
 
     fireEvent.click(screen.getByRole("link", { name: /About/i }));
-    expect(screen.getByText("Pipeline modules")).toBeInTheDocument();
+    expect(await screen.findByText("Pipeline modules")).toBeInTheDocument();
     expect(screen.getByText("Known limitations")).toBeInTheDocument();
   });
 
@@ -560,6 +588,7 @@ describe("Application workflows and pages", () => {
       <AppProviders>
         <MemoryRouter
           initialEntries={["/results/99999999-8888-4777-8666-555555555555"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <AppRoutes />
         </MemoryRouter>
@@ -589,5 +618,41 @@ describe("Application workflows and pages", () => {
     expect(screen.getByText(/Vision model not loaded/i)).toBeInTheDocument();
     expect(screen.getByText(/OCR not available/i)).toBeInTheDocument();
     expect(screen.getByText("Limitations")).toBeInTheDocument();
+  });
+
+  it("renders explicit failure alert when fetched analysis has failed status", async () => {
+    const failedResponse = buildSampleResponse({
+      analysis_id: "12345678-8888-4777-8666-555555555555",
+      input_type: "text",
+      status: "failed",
+      final_result: null,
+      error: {
+        code: "INFERENCE_FAILURE",
+        message: "Inference failed because NLP module crashed.",
+        retryable: true,
+        details: null,
+      },
+    });
+    vi.spyOn(analysisService, "getAnalysis").mockResolvedValue(failedResponse);
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/results/12345678-8888-4777-8666-555555555555"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Analysis failed" }),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("Inference failed because NLP module crashed."),
+    ).toBeInTheDocument();
   });
 });

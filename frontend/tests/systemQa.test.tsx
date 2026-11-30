@@ -133,7 +133,10 @@ describe("System QA & frontend security/resilience regression suite", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/workspace"]}>
+        <MemoryRouter
+          initialEntries={["/workspace"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -185,13 +188,16 @@ describe("System QA & frontend security/resilience regression suite", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={["/analyze/image"]}>
+        <MemoryRouter
+          initialEntries={["/analyze/image"]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const dropPrompt = screen.getByText(
+    const dropPrompt = await screen.findByText(
       /Drag and drop an image here, or choose a file/i,
     );
     const dropZone = dropPrompt.closest("div")!;
@@ -241,7 +247,9 @@ describe("System QA & frontend security/resilience regression suite", () => {
     const safeReport = makeSampleResponse(validId);
 
     const { rerender } = render(
-      <MemoryRouter>
+      <MemoryRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
         <AnalysisReportView response={safeReport} />
       </MemoryRouter>,
     );
@@ -254,7 +262,9 @@ describe("System QA & frontend security/resilience regression suite", () => {
     const unsafeReport = makeSampleResponse(validId);
     unsafeReport.results.vision!.ela!.artifact_url = "javascript:alert(1)";
     rerender(
-      <MemoryRouter>
+      <MemoryRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
         <AnalysisReportView response={unsafeReport} />
       </MemoryRouter>,
     );
@@ -365,7 +375,10 @@ describe("System QA & frontend security/resilience regression suite", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={[`/results/${validId}`]}>
+        <MemoryRouter
+          initialEntries={[`/results/${validId}`]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,

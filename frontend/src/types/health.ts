@@ -25,6 +25,7 @@ export interface ReadinessResponse {
   status: "ready" | "degraded";
   checks: ReadinessChecks;
   models_registered: number;
+  registered_roles?: string[];
   timestamp: string;
 }
 

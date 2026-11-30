@@ -24,8 +24,6 @@ import {
   CardTitle,
   ErrorAlert,
   ProgressBar,
-  RiskSpectrumBar,
-  RiskTierBadge,
 } from "../../components/ui";
 import { useAnalysisSession } from "../../hooks";
 import { analyzeImage } from "../../services";
@@ -35,14 +33,13 @@ import {
   MAX_SOURCE_CONTEXT_CHARS,
   MAX_TEXT_CHARS,
   cn,
-  formatAssessmentLabel,
   formatBytes,
-  formatScorePercent,
   isRequestCanceled,
   normalizeApiError,
   validateImageFile,
   type NormalizedApiError,
 } from "../../utils";
+import { AnalysisReportView } from "../results/AnalysisReportView";
 
 function resolveImageErrorTitle(err: NormalizedApiError): string {
   if (err.isTimeout) {
@@ -471,58 +468,34 @@ export function ImageAnalysisFeature() {
       </Card>
 
       {!submitting && result && (
-        <Card>
-          <CardHeader>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle>
-                  {formatAssessmentLabel(result.final_result?.assessment_label)}
-                </CardTitle>
-                {result.status === "partial" && (
-                  <Badge variant="warning">Partial</Badge>
-                )}
-              </div>
-              <CardDescription>
-                Status: {result.status} · Confidence{" "}
-                {formatScorePercent(result.final_result?.confidence ?? null)}
-              </CardDescription>
-            </div>
-            <RiskTierBadge tier={result.final_result?.risk_tier ?? null} />
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <RiskSpectrumBar
-              score={result.final_result?.overall_risk_score ?? null}
-              riskTier={result.final_result?.risk_tier ?? null}
-              label="Combined risk score"
-            />
-            {result.status === "partial" && result.final_result && (
-              <p className="rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
-                Partial result — Evaluated:{" "}
-                {result.final_result.evaluated_modalities.length > 0
-                  ? result.final_result.evaluated_modalities.join(", ")
-                  : "none"}{" "}
-                · Excluded:{" "}
-                {result.final_result.unavailable_modalities.length > 0
-                  ? result.final_result.unavailable_modalities.join(", ")
-                  : "none"}
-              </p>
-            )}
-            {result.final_result?.summary && (
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                {result.final_result.summary}
-              </p>
-            )}
-            <div>
-              <Link
-                to={`/results/${encodeURIComponent(result.analysis_id)}`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+        <section aria-labelledby="image-results-heading" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3
+                id="image-results-heading"
+                className="text-sm font-semibold text-slate-900 dark:text-slate-100"
               >
-                Open full results report
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+                Analysis results
+              </h3>
+              {result.status === "partial" && (
+                <Badge variant="warning">Partial</Badge>
+              )}
+              {result.status === "partial" && (
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Partial result
+                </span>
+              )}
             </div>
-          </CardContent>
-        </Card>
+            <Link
+              to={`/results/${encodeURIComponent(result.analysis_id)}`}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+            >
+              Open full results report
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+          <AnalysisReportView response={result} />
+        </section>
       )}
     </div>
   );
