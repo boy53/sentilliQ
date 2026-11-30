@@ -195,8 +195,13 @@ class Settings(BaseSettings):
         if self.database_url is not None:
             raw_url = self.database_url.get_secret_value().strip()
             if raw_url:
+                if raw_url.startswith("postgres://"):
+                    raw_url = "postgresql+psycopg://" + raw_url[len("postgres://"):]
+                elif raw_url.startswith("postgresql://"):
+                    raw_url = "postgresql+psycopg://" + raw_url[len("postgresql://"):]
+                elif raw_url.startswith("postgresql+psycopg2://"):
+                    raw_url = "postgresql+psycopg://" + raw_url[len("postgresql+psycopg2://"):]
                 return raw_url
-
         if (
             self.postgres_user is not None
             and self.postgres_password is not None

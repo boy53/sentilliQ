@@ -1,0 +1,40 @@
+# Fine-tune microsoft/deberta-v3-small (MIT) on LIAR using statement text only.
+# Half-true statements are excluded under LIAR_BINARY to sharpen reliable vs. fake boundaries.
+# Note: LIAR covers short PolitiFact political claims (research-use only; see docs/NLP_DATASETS.md).
+
+task: credibility
+model_id: deberta-v3-small-liar-binary-v2
+version: "1.0.0"
+base_model: microsoft/deberta-v3-small
+
+dataset:
+  loader: liar
+  label_scheme: LIAR_BINARY
+  train_path: datasets/raw/liar/train.tsv
+  valid_path: datasets/raw/liar/valid.tsv
+  test_path: datasets/raw/liar/test.tsv
+
+labels:
+  - reliable
+  - fake
+
+label_polarity:
+  reliable: reliable
+  fake: fake
+
+max_length: 128
+batch_size: 16
+eval_batch_size: 32
+epochs: 8
+learning_rate: 1.0e-5
+weight_decay: 0.01
+warmup_ratio: 0.06
+grad_clip: 1.0
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: auto
+
+license: "Research-only training corpus (LIAR); MIT base architecture (DeBERTa-v3-small)"
+training_datasets:
+  - LIAR (Wang, ACL 2017)

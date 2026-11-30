@@ -1,6 +1,9 @@
 """FakeNewsNet minimal CSV loader (article titles with deterministic hash splits)."""
 
 import csv
+import sys
+
+csv.field_size_limit(sys.maxsize)  # FakeNewsNet tweet_ids can exceed the 128KB csv field limit
 from pathlib import Path
 
 from ai.nlp.datasets.schema import LabelScheme, LoadReport, TextExample

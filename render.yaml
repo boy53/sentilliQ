@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: sentilliq-api
+    runtime: python
+    plan: standard
+    healthCheckPath: /api/v1/health/live
+    buildCommand: pip install ./backend
+    startCommand: alembic upgrade head && PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: '["https://sentilliq.netlify.app"]'
+      - key: MODEL_REGISTRY_PATH
+        value: ../model_artifacts/registry.yaml
+      - key: MEDIA_STORAGE_DIR
+        value: ./storage/media
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sentilliq-db
+          property: connectionString
+
+databases:
+  - name: sentilliq-db
+    plan: free
+    databaseName: misinfo_db
+    user: postgres

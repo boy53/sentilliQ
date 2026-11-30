@@ -1,0 +1,39 @@
+# Fine-tune microsoft/deberta-v3-small (Apache-2.0) on FakeNewsNet minimal CSV headlines/titles.
+# Uses deterministic SHA-256 hash splits (80/10/10) because FakeNewsNet ships without official splits.
+# See docs/NLP_DATASETS.md for FakeNewsNet terms and non-commercial research restrictions.
+
+task: credibility
+model_id: deberta-v3-small-fakenewsnet-binary
+version: "1.0.0"
+base_model: microsoft/deberta-v3-small
+
+dataset:
+  loader: fakenewsnet
+  label_scheme: FAKENEWSNET_BINARY
+  data_dir: datasets/raw/fakenewsnet
+  hash_split_seed: 42
+
+labels:
+  - reliable
+  - fake
+
+label_polarity:
+  reliable: reliable
+  fake: fake
+
+max_length: 128
+batch_size: 16
+eval_batch_size: 32
+epochs: 4
+learning_rate: 2.0e-5
+weight_decay: 0.01
+warmup_ratio: 0.06
+grad_clip: 1.0
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: auto
+
+license: "Non-commercial research use (FakeNewsNet); MIT base (microsoft/deberta-v3-small)"
+training_datasets:
+  - FakeNewsNet minimal titles (Shu et al.)
