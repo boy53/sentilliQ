@@ -1,16 +1,16 @@
 schema_version: '1.0'
 models:
   nlp_credibility:
-    model_id: deberta-v3-small-liar-binary
+    model_id: deberta-v3-base-liar-binary
     version: 1.0.0
     task: credibility
     runtime: pytorch
-    path: nlp/deberta-v3-small-liar-binary
-    weights_sha256: ecc218bb46dc12cda938d4a5668dee8bf6ebbc8358619dd27fe3fc4d7f30e551
-    base_model: microsoft/deberta-v3-small
+    path: nlp/deberta-v3-base-liar-binary
+    weights_sha256: 2a052baf12cd1a1db80b20cfd4b34bba38a1069544fa3a64c6ecc69d5875e11b
+    base_model: microsoft/deberta-v3-base
     is_baseline: false
     calibrated: true
-    license: Research-only training corpus (LIAR); MIT base architecture (DeBERTa-v3-small)
+    license: Research-only training corpus (LIAR); MIT base architecture (DeBERTa-v3-base)
   vision_face_detector:
     model_id: yunet-face-detector
     version: 2023mar
