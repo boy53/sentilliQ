@@ -2,13 +2,25 @@
 
 import csv
 import sys
-
-csv.field_size_limit(sys.maxsize)  # FakeNewsNet tweet_ids can exceed the 128KB csv field limit
 from pathlib import Path
 
 from ai.nlp.datasets.schema import LabelScheme, LoadReport, TextExample
 from ai.nlp.datasets.splits import hash_split
 from ai.nlp.preprocessing.text import normalize_text
+
+
+def _raise_csv_field_size_limit() -> None:
+    """Increase csv field limit cleanly across Windows (32-bit C long) and POSIX."""
+    limit = sys.maxsize
+    while limit > 131_072:
+        try:
+            csv.field_size_limit(limit)
+            return
+        except OverflowError:
+            limit //= 10
+
+
+_raise_csv_field_size_limit()  # FakeNewsNet tweet_ids can exceed the 128KB csv field limit
 
 _MINIMAL_FILES: tuple[tuple[str, str, str], ...] = (
     ("politifact_fake.csv", "fake", "politifact"),

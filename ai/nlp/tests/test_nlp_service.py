@@ -81,6 +81,39 @@ def test_low_confidence_never_emits_potentially_fake(ruler_extractor) -> None:
     assert result.credibility.risk_tier == RiskTier.MODERATE
 
 
+def test_nlp_service_exact_050_confidence_threshold_boundary(ruler_extractor) -> None:
+    """Decisive verdict requires margin confidence >= 0.50; < 0.50 resolves to uncertain."""
+    import pytest
+
+    claim = (
+        "Municipal inspectors in Geneva completed scheduled substation upgrades across three "
+        "western transit corridors without interrupting morning commuter rail operations."
+    )
+    below_threshold = NLPService(
+        credibility_classifier=StubClassifier(_make_cred_card(), fixed_probs=[0.26, 0.74]),
+        entity_extractor=ruler_extractor,
+    ).analyze(user_text=claim)
+    assert below_threshold.confidence == pytest.approx(0.48)
+    assert below_threshold.status == ModuleStatus.LOW_CONFIDENCE
+    assert below_threshold.verdict == "uncertain"
+
+    at_threshold = NLPService(
+        credibility_classifier=StubClassifier(_make_cred_card(), fixed_probs=[0.25, 0.75]),
+        entity_extractor=ruler_extractor,
+    ).analyze(user_text=claim)
+    assert at_threshold.confidence == pytest.approx(0.50)
+    assert at_threshold.status == ModuleStatus.SUCCESS
+    assert at_threshold.verdict == "potentially_fake"
+
+    reliable_at_threshold = NLPService(
+        credibility_classifier=StubClassifier(_make_cred_card(), fixed_probs=[0.75, 0.25]),
+        entity_extractor=ruler_extractor,
+    ).analyze(user_text=claim)
+    assert reliable_at_threshold.confidence == pytest.approx(0.50)
+    assert reliable_at_threshold.status == ModuleStatus.SUCCESS
+    assert reliable_at_threshold.verdict == "potentially_reliable"
+
+
 def test_high_confidence_fake_emits_evidence_spans_and_disclaimer(ruler_extractor) -> None:
     """High-confidence prediction emits evidence spans via occlusion and linguistic disclaimer."""
     card = _make_cred_card()

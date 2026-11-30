@@ -502,7 +502,15 @@ def test_database_failures_and_unhandled_error_sanitization(
     unmigrated_app, _ = _create_isolated_app(tmp_path / "unmigrated", init_schema=False)
     try:
         with TestClient(unmigrated_app, raise_server_exceptions=False) as client:
-            r_text = client.post("/api/v1/analyze/text", json={"text": "x" * 60})
+            r_text = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": (
+                        "Unmigrated schema database failure verification claim with more than "
+                        "fifteen alphabetic words included and checked here."
+                    )
+                },
+            )
             r_list = client.get("/api/v1/analyses")
             r_get = client.get(f"/api/v1/analyses/{uuid4()}")
             r_del = client.delete(f"/api/v1/analyses/{uuid4()}")
@@ -546,7 +554,15 @@ def test_database_failures_and_unhandled_error_sanitization(
                     OperationalError("SELECT", {}, Exception("INTERNAL_CONN_SECRET"))
                 ),
             )
-            db_drop = client.post("/api/v1/analyze/text", json={"text": "x" * 60})
+            db_drop = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": (
+                        "Database failure simulation statement containing more than fifteen "
+                        "alphabetic words to bypass text length guards cleanly."
+                    )
+                },
+            )
             assert db_drop.status_code == 503
             assert db_drop.json()["error"]["code"] == ErrorCode.DATABASE_ERROR.value
             assert "INTERNAL_CONN_SECRET" not in db_drop.text
@@ -558,7 +574,15 @@ def test_database_failures_and_unhandled_error_sanitization(
                     RuntimeError("SENSITIVE_INTERNAL_DB_PATH_XYZ")
                 ),
             )
-            internal_err = client.post("/api/v1/analyze/text", json={"text": "x" * 60})
+            internal_err = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": (
+                        "Unhandled exception simulation statement containing more than fifteen "
+                        "alphabetic words to test sanitized internal error handling."
+                    )
+                },
+            )
             assert internal_err.status_code == 500
             assert internal_err.json()["error"]["code"] == ErrorCode.INFERENCE_FAILURE.value
             assert "SENSITIVE_INTERNAL_DB_PATH_XYZ" not in internal_err.text

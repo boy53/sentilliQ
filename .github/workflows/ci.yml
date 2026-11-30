@@ -33,12 +33,12 @@ jobs:
       - name: Run Ruff format check
         run: |
           python -m ruff format --check --config backend/pyproject.toml \
-            backend/app backend/tests shared ai tests
+            backend/app backend/tests shared ai tests scripts
 
       - name: Run Ruff lint check
         run: |
           python -m ruff check --config backend/pyproject.toml \
-            backend/app backend/tests shared ai tests
+            backend/app backend/tests shared ai tests scripts
 
       - name: Run Pytest suite
         working-directory: backend

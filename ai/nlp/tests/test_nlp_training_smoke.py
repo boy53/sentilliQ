@@ -189,3 +189,47 @@ def test_training_calibration_evaluation_and_registration_smoke(
     assert entry.model_id == "smoke-cred-model"
     assert entry.calibrated is True
     assert ModelRegistry.load(reg_path).get("nlp_credibility") is not None
+
+
+def test_train_classifier_converts_fp16_weights_to_float32(
+    tmp_path: Path,
+    tiny_classifier_factory,
+) -> None:
+    """Base checkpoints stored in float16 train cleanly in float32 via model.float()."""
+    import torch
+    from transformers import AutoModelForSequenceClassification
+
+    base_dir = tiny_classifier_factory(task="credibility")
+    fp16_model = AutoModelForSequenceClassification.from_pretrained(str(base_dir)).half()
+    fp16_model.save_pretrained(str(base_dir))
+
+    data_file = tmp_path / "synthetic_fp16.jsonl"
+    _write_synthetic_jsonl(data_file)
+    out_dir = tmp_path / "trained_from_fp16"
+
+    cfg = TrainingConfig(
+        task="credibility",
+        model_id="smoke-fp16-to-fp32",
+        version="1.0.0",
+        base_model=str(base_dir),
+        dataset=DatasetConfig(
+            loader="generic",
+            label_scheme="LIAR_BINARY",
+            train_path=data_file,
+            split_field="split",
+            source_dataset="synthetic",
+        ),
+        labels=["reliable", "fake"],
+        label_polarity={"reliable": "reliable", "fake": "fake"},
+        max_length=32,
+        batch_size=4,
+        eval_batch_size=4,
+        epochs=1,
+        device="cpu",
+        output_dir=out_dir,
+        training_datasets=["synthetic-fp16-smoke"],
+    )
+
+    saved_dir = train_from_config(cfg)
+    reloaded = AutoModelForSequenceClassification.from_pretrained(str(saved_dir))
+    assert next(reloaded.parameters()).dtype == torch.float32

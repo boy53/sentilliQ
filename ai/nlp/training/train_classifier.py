@@ -117,7 +117,8 @@ def train_from_config(
         ]
         class_weights_tensor = torch.tensor(weights, dtype=torch.float32, device=device)
 
-    model = model.float()  # DeBERTa-v3-small ships fp16 weights; class weights are fp32, so train in fp32
+    # DeBERTa-v3-small ships fp16 weights; class weights are fp32, so train in fp32.
+    model = model.float()
     criterion = torch.nn.CrossEntropyLoss(weight=class_weights_tensor)
     optimizer = torch.optim.AdamW(
         model.parameters(),

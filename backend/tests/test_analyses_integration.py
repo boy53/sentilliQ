@@ -11,11 +11,6 @@ from uuid import UUID
 import httpx
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from app.core.config import Settings
 from app.db.models import Analysis, Base, ExtractedLocation, ModuleResult, UploadedFileMetadata
 from app.db.session import dispose_engine, get_engine
@@ -28,6 +23,11 @@ from app.dependencies import (
     get_vision_service,
 )
 from app.main import create_app
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from shared.contracts.common import ModelMetadata
 from shared.contracts.enums import (
     GeocoderProvider,
@@ -862,3 +862,71 @@ def test_step6_analysis_logs_exclude_user_text_and_media_contents(
     assert "SECRET_SOURCE_TAG" not in combined_logs
     assert "OCR_SECRET_TOKEN_XYZ" not in combined_logs
     assert "SECRET_FILENAME_TOKEN" not in combined_logs
+
+
+def test_step7_api_analyze_text_happy_and_insufficient_input_paths(tmp_path: Path) -> None:
+    """Verify /analyze/text happy path (200), <15-token 422 guard, and insufficient_input result."""
+    app, _ = _setup_test_app(tmp_path)
+
+    class _InsufficientNLP:
+        def analyze(self, *, user_text: str | None, ocr_text: str | None = None) -> NLPResult:
+            return NLPResult(
+                status=ModuleStatus.INSUFFICIENT_INPUT,
+                status_reason="Fewer than 15 alphabetic tokens remained after preprocessing.",
+                processing_ms=1,
+                alphabetic_token_count=3,
+                warnings=[],
+            )
+
+    from ai.fusion.inference.service import FusionService
+
+    app.dependency_overrides[get_vision_service] = lambda: _StubVision()
+    app.dependency_overrides[get_ocr_service] = lambda: _StubOCR("unused")
+    app.dependency_overrides[get_geolocation_service] = lambda: _StubGeo()
+    app.dependency_overrides[get_fusion_service] = lambda: FusionService()
+
+    try:
+        with TestClient(app) as client:
+            app.dependency_overrides[get_nlp_service] = lambda: _StubNLP(risk_score=0.18)
+            happy = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": (
+                        "Regional transit engineers in Geneva published detailed monthly safety "
+                        "inspection results covering all twelve central commuter stations today."
+                    ),
+                    "source_context": "official-bulletin",
+                },
+            )
+            assert happy.status_code == 200
+            happy_body = happy.json()
+            assert happy_body["status"] == "completed"
+            assert happy_body["results"]["nlp"]["status"] == "success"
+            assert happy_body["final_result"]["overall_risk_score"] is not None
+
+            short = client.post(
+                "/api/v1/analyze/text",
+                json={"text": "Only ten words in this sentence are definitely too short"},
+            )
+            assert short.status_code == 422
+            assert short.json()["error"]["code"] == "TEXT_TOO_SHORT"
+
+            app.dependency_overrides[get_nlp_service] = lambda: _InsufficientNLP()
+            insufficient = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": (
+                        "One two three four five six seven eight nine ten eleven twelve "
+                        "thirteen fourteen fifteen sixteen seventeen."
+                    ),
+                    "skip_cache": True,
+                },
+            )
+            assert insufficient.status_code == 200
+            ins_body = insufficient.json()
+            assert ins_body["results"]["nlp"]["status"] == "insufficient_input"
+            assert ins_body["final_result"]["status"] == "insufficient_input"
+            assert ins_body["final_result"]["overall_risk_score"] is None
+    finally:
+        app.dependency_overrides.clear()
+        dispose_engine()

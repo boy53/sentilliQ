@@ -98,3 +98,20 @@ def test_fakenewsnet_generic_dedupe_and_hash_split(tmp_path: Path) -> None:
     assert [e.example_id for e in c_test] == ["5"]
     assert counts["valid_leakage_removed"] == 1
     assert counts["test_leakage_removed"] == 1
+
+
+def test_fakenewsnet_loads_csv_field_exceeding_128kb_default_limit(tmp_path: Path) -> None:
+    """Ensure FakeNewsNet loader raises csv.field_size_limit for >128KB tweet_ids fields."""
+    fnn_dir = tmp_path / "fnn_large"
+    fnn_dir.mkdir(parents=True, exist_ok=True)
+    oversized_tweet_ids = "1234567890 " * 20_000  # ~220 KB (> 131,072 byte default)
+    (fnn_dir / "politifact_fake.csv").write_text(
+        "id,url,title,tweet_ids\n"
+        f"1,http://example.com,Fabricated emergency rumor headline,{oversized_tweet_ids}\n",
+        encoding="utf-8",
+    )
+
+    splits, report = load_fakenewsnet_dir(fnn_dir, FAKENEWSNET_BINARY, seed=42)
+    assert report.kept == 1
+    total_loaded = sum(len(examples) for examples in splits.values())
+    assert total_loaded == 1
