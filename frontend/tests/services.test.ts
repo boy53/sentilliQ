@@ -464,4 +464,19 @@ describe("API service layer and Axios client", () => {
     await expect(getAnalysis("   ")).rejects.toThrow(/Analysis ID/i);
     await expect(deleteAnalysis("")).rejects.toThrow(/Analysis ID/i);
   });
+
+  it("rejects 200 HTML SPA fallback responses from unreachable API routes", async () => {
+    httpClient.defaults.adapter = async (config) => ({
+      data: "<!doctype html><html><body>SPA Fallback</body></html>",
+      status: 200,
+      statusText: "OK",
+      headers: new AxiosHeaders({ "content-type": "text/html; charset=utf-8" }),
+      config,
+    });
+
+    await expect(fetchHealthStatus()).rejects.toMatchObject({
+      isAxiosError: true,
+      response: { status: 503 },
+    });
+  });
 });

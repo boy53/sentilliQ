@@ -1,4 +1,8 @@
-import axios, { AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
+import axios, {
+  AxiosError,
+  AxiosHeaders,
+  type InternalAxiosRequestConfig,
+} from "axios";
 
 export const API_TIMEOUTS = {
   DEFAULT: 30_000,
@@ -94,4 +98,34 @@ httpClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
   config.headers = headers;
   return config;
+});
+
+httpClient.interceptors.response.use((response) => {
+  const responseType = response.config.responseType;
+  if ((!responseType || responseType === "json") && response.status !== 204) {
+    const contentType = String(
+      response.headers?.["content-type"] ?? "",
+    ).toLowerCase();
+    if (
+      contentType.includes("text/html") ||
+      typeof response.data !== "object" ||
+      response.data === null
+    ) {
+      return Promise.reject(
+        new AxiosError(
+          "Backend API returned non-JSON response (service unreachable).",
+          "ERR_BAD_RESPONSE",
+          response.config,
+          response.request,
+          {
+            ...response,
+            status: 503,
+            statusText: "Service Unavailable",
+            data: "Backend API returned non-JSON response.",
+          },
+        ),
+      );
+    }
+  }
+  return response;
 });
