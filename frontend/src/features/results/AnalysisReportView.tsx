@@ -579,6 +579,9 @@ export function AnalysisReportView({
                   label="Active fusion weights"
                 />
               )}
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {finalResult?.disclaimer ?? DEFAULT_AI_DISCLAIMER}
+              </p>
             </div>
 
             <div className="flex justify-center md:px-2">

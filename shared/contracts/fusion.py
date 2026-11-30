@@ -14,8 +14,8 @@ from shared.contracts.enums import (
 )
 
 DEFAULT_AI_DISCLAIMER: Final[str] = (
-    "Outputs represent probabilistic linguistic and forensic indicators and do not "
-    "constitute definitive real-world fact verification."
+    "Outputs reflect linguistic credibility signals, not fact-checking against live sources, "
+    "and probabilistic linguistic and forensic indicators."
 )
 
 FusionAssessmentLabel = Literal[

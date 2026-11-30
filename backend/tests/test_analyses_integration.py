@@ -11,6 +11,11 @@ from uuid import UUID
 import httpx
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from app.core.config import Settings
 from app.db.models import Analysis, Base, ExtractedLocation, ModuleResult, UploadedFileMetadata
 from app.db.session import dispose_engine, get_engine
@@ -23,11 +28,6 @@ from app.dependencies import (
     get_vision_service,
 )
 from app.main import create_app
-from fastapi.testclient import TestClient
-from PIL import Image
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from shared.contracts.common import ModelMetadata
 from shared.contracts.enums import (
     GeocoderProvider,
@@ -725,6 +725,73 @@ def test_total_inference_failure_returns_error_instead_of_200(tmp_path: Path) ->
             assert i_body["error"]["code"] == "INFERENCE_FAILURE"
             assert "Vision" in i_body["error"]["message"]
             assert "NLP" in i_body["error"]["message"]
+    finally:
+        app.dependency_overrides.clear()
+        dispose_engine()
+
+
+def test_step5_input_validation_guards(tmp_path: Path) -> None:
+    """Reject empty, link-only, <15-word text, corrupt images, and oversized videos cleanly."""
+    app, _ = _setup_test_app(
+        tmp_path,
+        max_image_upload_bytes=100_000,
+        max_video_upload_bytes=150_000,
+        max_request_body_bytes=250_000,
+        max_video_duration_seconds=2,
+    )
+    app.dependency_overrides[get_nlp_service] = lambda: _StubNLP(risk_score=0.2)
+    app.dependency_overrides[get_vision_service] = lambda: _StubVision()
+    app.dependency_overrides[get_ocr_service] = lambda: _StubOCR("sample ocr")
+    app.dependency_overrides[get_geolocation_service] = lambda: _StubGeo()
+    from ai.fusion.inference.service import FusionService
+    from ai.vision.video.sampler_service import OpenCVVideoFrameSampler
+
+    app.dependency_overrides[get_fusion_service] = lambda: FusionService()
+    app.dependency_overrides[get_video_frame_sampler] = lambda: OpenCVVideoFrameSampler()
+
+    try:
+        with TestClient(app) as client:
+            empty_resp = client.post("/api/v1/analyze/text", json={"text": "    \n\t  "})
+            assert empty_resp.status_code == 422
+            assert empty_resp.json()["error"]["code"] == "TEXT_TOO_SHORT"
+
+            link_only = client.post(
+                "/api/v1/analyze/text",
+                json={
+                    "text": "https://news.example.com/long-article-slug-exceeding-fifty-characters"
+                },
+            )
+            assert link_only.status_code == 422
+            assert link_only.json()["error"]["code"] == "TEXT_TOO_SHORT"
+            assert "Link-only" in link_only.json()["error"]["message"]
+
+            few_words = client.post(
+                "/api/v1/analyze/text",
+                json={"text": ("12345 67890 " * 5) + "only four short words"},
+            )
+            assert few_words.status_code == 422
+            assert few_words.json()["error"]["code"] == "TEXT_TOO_SHORT"
+            assert "15" in few_words.json()["error"]["message"]
+
+            corrupt_img = client.post(
+                "/api/v1/analyze/image",
+                files={"file": ("corrupt.jpg", b"\xff\xd8\xff\xe0corrupt-jpeg", "image/jpeg")},
+            )
+            assert corrupt_img.status_code == 422
+            assert corrupt_img.json()["error"]["message"]
+
+            oversized_video = client.post(
+                "/api/v1/analyze/video",
+                files={
+                    "file": (
+                        "oversized.mp4",
+                        b"\x00\x00\x00\x18ftypisom" + (b"0" * 160_000),
+                        "video/mp4",
+                    )
+                },
+            )
+            assert oversized_video.status_code == 413
+            assert oversized_video.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
     finally:
         app.dependency_overrides.clear()
         dispose_engine()

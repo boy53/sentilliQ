@@ -2,7 +2,7 @@ import type { ModelMetadata, ModuleResultBase } from "./common";
 import type { ModalityName, ModuleStatus, RiskTier } from "./enums";
 
 export const DEFAULT_AI_DISCLAIMER =
-  "Outputs represent probabilistic linguistic and forensic indicators and do not constitute definitive real-world fact verification." as const;
+  "Outputs reflect linguistic credibility signals, not fact-checking against live sources, and probabilistic linguistic and forensic indicators." as const;
 
 export type FusionAssessmentLabel =
   | "higher_credibility_indicators"

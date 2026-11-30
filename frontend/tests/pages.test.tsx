@@ -265,8 +265,32 @@ describe("Application workflows and pages", () => {
     ).toBeInTheDocument();
     expect(analyzeTextSpy).not.toHaveBeenCalled();
 
+    fireEvent.change(textarea, {
+      target: {
+        value:
+          "https://news.example.com/some-very-long-article-slug-exceeding-fifty-characters",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+    expect(
+      screen.getByText(/Link-only input is not accepted here/i),
+    ).toBeInTheDocument();
+    expect(analyzeTextSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(textarea, {
+      target: {
+        value:
+          "One two three four five six seven eight nine ten eleven twelve thirteen fourteen.",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+    expect(
+      screen.getByText(/Enter at least 15 alphabetic words \(14 entered\)\./i),
+    ).toBeInTheDocument();
+    expect(analyzeTextSpy).not.toHaveBeenCalled();
+
     const longText =
-      "Unverified viral message claiming major grid shutdown across Geneva and Zurich centers tomorrow morning.";
+      "Unverified viral message claiming major grid shutdown across Geneva and Zurich central facilities tomorrow morning.";
     fireEvent.change(textarea, { target: { value: longText } });
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
 
@@ -279,6 +303,12 @@ describe("Application workflows and pages", () => {
         screen.getByRole("link", { name: /Open full results report/i }),
       ).toBeInTheDocument();
       expect(screen.getByText("Analysis ID")).toBeInTheDocument();
+      expect(screen.getByText("Overall confidence")).toBeInTheDocument();
+      expect(
+        screen.getAllByText(
+          /linguistic credibility signals, not fact-checking against live sources/i,
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("NLP classification")).toBeInTheDocument();
     });
   });

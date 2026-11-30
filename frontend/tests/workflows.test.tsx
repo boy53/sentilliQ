@@ -290,7 +290,7 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     const textarea = await screen.findByLabelText("Claim or article text");
     const validText =
-      "Officials in Geneva confirmed scheduled water pipeline maintenance across three central neighborhoods today.";
+      "Officials in Geneva confirmed scheduled water pipeline maintenance across three central residential neighborhoods early today.";
     fireEvent.change(textarea, { target: { value: validText } });
 
     // 1st attempt: client timeout -> shows timeout error and retry button

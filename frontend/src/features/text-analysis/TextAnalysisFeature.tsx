@@ -18,8 +18,9 @@ import type { AnalysisResponse } from "../../types";
 import {
   MAX_SOURCE_CONTEXT_CHARS,
   MAX_TEXT_CHARS,
+  MIN_NLP_ALPHA_TOKENS,
   MIN_TEXT_CHARS,
-  countWords,
+  countAlphabeticTokens,
   isRequestCanceled,
   normalizeApiError,
   validateTextSubmission,
@@ -61,9 +62,11 @@ export function TextAnalysisFeature() {
   }, []);
 
   const trimmedLength = text.trim().length;
-  const wordCount = countWords(text);
+  const wordCount = countAlphabeticTokens(text);
   const isOverLimit = trimmedLength > MAX_TEXT_CHARS;
-  const isBelowMinimum = trimmedLength > 0 && trimmedLength < MIN_TEXT_CHARS;
+  const isBelowMinimum =
+    trimmedLength > 0 &&
+    (trimmedLength < MIN_TEXT_CHARS || wordCount < MIN_NLP_ALPHA_TOKENS);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -124,8 +127,9 @@ export function TextAnalysisFeature() {
           <div>
             <CardTitle>Submit text</CardTitle>
             <CardDescription>
-              English text between {MIN_TEXT_CHARS} and{" "}
-              {MAX_TEXT_CHARS.toLocaleString()} characters.
+              English text with at least {MIN_TEXT_CHARS} characters and{" "}
+              {MIN_NLP_ALPHA_TOKENS} alphabetic words (max{" "}
+              {MAX_TEXT_CHARS.toLocaleString()} characters).
             </CardDescription>
           </div>
         </CardHeader>
@@ -167,7 +171,8 @@ export function TextAnalysisFeature() {
                   {MIN_TEXT_CHARS}
                 </span>
                 <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                  {wordCount} {wordCount === 1 ? "word" : "words"}
+                  {wordCount} {wordCount === 1 ? "word" : "words"} · min{" "}
+                  {MIN_NLP_ALPHA_TOKENS}
                 </span>
               </div>
             </div>

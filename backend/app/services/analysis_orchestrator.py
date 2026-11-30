@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ai.nlp.preprocessing.text import count_alphabetic_tokens, normalize_text
 from app.core.config import Settings
 from app.core.exceptions import (
     AppError,
@@ -62,7 +63,7 @@ from app.utils.uploads import (
     reject_null_bytes,
     sanitize_upload_filename,
 )
-from shared.constants import MAX_TEXT_CHARS, MIN_TEXT_CHARS
+from shared.constants import MAX_TEXT_CHARS, MIN_NLP_ALPHA_TOKENS, MIN_TEXT_CHARS
 from shared.contracts.enums import (
     AnalysisStatus,
     InputType,
@@ -515,13 +516,10 @@ class AnalysisOrchestrator:
         reject_null_bytes(request.text, field_name="text")
         cleaned_source_context = normalize_source_context(request.source_context)
         cleaned_text = request.text.strip()
-        if len(cleaned_text) < MIN_TEXT_CHARS:
+        if not cleaned_text:
             raise TextLengthValidationError(
                 error_code=ErrorCode.TEXT_TOO_SHORT,
-                message=(
-                    f"Submitted text has {len(cleaned_text)} characters; minimum is "
-                    f"{MIN_TEXT_CHARS}."
-                ),
+                message="Enter article or claim text to analyze (empty input is not accepted).",
             )
         if len(cleaned_text) > MAX_TEXT_CHARS:
             raise TextLengthValidationError(
@@ -529,6 +527,33 @@ class AnalysisOrchestrator:
                 message=(
                     f"Submitted text has {len(cleaned_text)} characters; maximum is "
                     f"{MAX_TEXT_CHARS}."
+                ),
+            )
+        text_without_urls = normalize_text(cleaned_text)
+        alpha_tokens = count_alphabetic_tokens(text_without_urls)
+        if not text_without_urls and alpha_tokens == 0:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_SHORT,
+                message=(
+                    "Link-only submissions are not supported for text analysis. "
+                    "Paste at least 15 alphabetic words of article or claim text, "
+                    "or use URL analysis."
+                ),
+            )
+        if len(cleaned_text) < MIN_TEXT_CHARS:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_SHORT,
+                message=(
+                    f"Submitted text has {len(cleaned_text)} characters; minimum is "
+                    f"{MIN_TEXT_CHARS} characters and {MIN_NLP_ALPHA_TOKENS} alphabetic words."
+                ),
+            )
+        if alpha_tokens < MIN_NLP_ALPHA_TOKENS:
+            raise TextLengthValidationError(
+                error_code=ErrorCode.TEXT_TOO_SHORT,
+                message=(
+                    f"Submitted text has {alpha_tokens} alphabetic words; minimum is "
+                    f"{MIN_NLP_ALPHA_TOKENS} words."
                 ),
             )
 

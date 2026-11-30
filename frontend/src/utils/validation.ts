@@ -2,6 +2,7 @@ import { formatBytes } from "./formatters";
 
 export const MIN_TEXT_CHARS = 50;
 export const MAX_TEXT_CHARS = 10_000;
+export const MIN_NLP_ALPHA_TOKENS = 15;
 export const MAX_URL_CHARS = 2048;
 export const MAX_SOURCE_CONTEXT_CHARS = 500;
 
@@ -20,12 +21,23 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 
 export const ALLOWED_VIDEO_MIME_TYPES = ["video/mp4", "video/webm"] as const;
 
+const URL_IN_TEXT_REGEX = /(?:https?:\/\/|www\.)\S+/gi;
+const ALPHA_TOKEN_REGEX = /\p{L}+/gu;
+
 export function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) {
     return 0;
   }
   return trimmed.split(/\s+/).length;
+}
+
+export function countAlphabeticTokens(text: string): number {
+  const withoutUrls = text.replace(URL_IN_TEXT_REGEX, " ").trim();
+  if (!withoutUrls) {
+    return 0;
+  }
+  return withoutUrls.match(ALPHA_TOKEN_REGEX)?.length ?? 0;
 }
 
 export function validateSourceContext(sourceContext?: string): string | null {
@@ -43,8 +55,16 @@ export function validateTextSubmission(
   if (!trimmed) {
     return "Enter text to analyze.";
   }
+  const withoutUrls = trimmed.replace(URL_IN_TEXT_REGEX, " ").trim();
+  const alphaTokens = countAlphabeticTokens(trimmed);
+  if (!withoutUrls && alphaTokens === 0) {
+    return "Link-only input is not accepted here. Paste at least 15 words of article or claim text, or use URL analysis.";
+  }
   if (trimmed.length < MIN_TEXT_CHARS) {
-    return `Enter at least ${MIN_TEXT_CHARS} non-whitespace characters (${trimmed.length} entered).`;
+    return `Enter at least ${MIN_TEXT_CHARS} non-whitespace characters and ${MIN_NLP_ALPHA_TOKENS} alphabetic words (${trimmed.length} chars, ${alphaTokens} words entered).`;
+  }
+  if (alphaTokens < MIN_NLP_ALPHA_TOKENS) {
+    return `Enter at least ${MIN_NLP_ALPHA_TOKENS} alphabetic words (${alphaTokens} entered).`;
   }
   if (trimmed.length > MAX_TEXT_CHARS) {
     return `Text exceeds the ${MAX_TEXT_CHARS.toLocaleString()} character limit.`;
