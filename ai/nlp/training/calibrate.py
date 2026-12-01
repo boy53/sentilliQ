@@ -80,6 +80,23 @@ def calibrate_model(
     nll_after = negative_log_likelihood(y_true, probs_after)
     ece_after = expected_calibration_error(y_true, probs_after)
 
+    def _coverage_at_0_50(prob_mat: np.ndarray) -> tuple[float, float | None]:
+        margins = (
+            np.abs(prob_mat[:, 0] - prob_mat[:, 1])
+            if prob_mat.shape[1] == 2
+            else (np.max(prob_mat, axis=1) - np.partition(prob_mat, -2, axis=1)[:, -2])
+        )
+        preds = np.argmax(prob_mat, axis=1)
+        accepted = margins >= 0.50
+        cov = round(float(np.mean(accepted)), 6) if len(margins) else 0.0
+        if not np.any(accepted):
+            return cov, None
+        acc = round(float(np.mean(preds[accepted] == np.asarray(y_true)[accepted])), 6)
+        return cov, acc
+
+    cov_before, acc_before = _coverage_at_0_50(probs_before)
+    cov_after, acc_after = _coverage_at_0_50(probs_after)
+
     updated_card = card.model_copy(
         update={
             "temperature": best_temp,
@@ -97,6 +114,10 @@ def calibrate_model(
         "nll_after": nll_after,
         "ece_before": ece_before,
         "ece_after": ece_after,
+        "selective_coverage_before_0_50": cov_before,
+        "selective_accuracy_before_0_50": acc_before,
+        "selective_coverage_after_0_50": cov_after,
+        "selective_accuracy_after_0_50": acc_after,
         "calibrated_at": datetime.now(UTC).isoformat(),
     }
     cal_path = resolved_dir / "calibration.json"

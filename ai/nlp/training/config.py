@@ -54,6 +54,10 @@ class TrainingConfig(ContractBaseModel):
     weight_decay: float = Field(default=0.01, ge=0.0)
     warmup_ratio: float = Field(default=0.06, ge=0.0, lt=1.0)
     grad_clip: float = Field(default=1.0, gt=0.0)
+    label_smoothing: float = Field(default=0.0, ge=0.0, lt=0.5)
+    gradient_accumulation_steps: int = Field(default=1, ge=1, le=32)
+    use_amp: bool = True
+    freeze_encoder_layers: int = Field(default=0, ge=0, le=24)
     seed: int = 42
     class_weighting: bool = True
     early_stopping_patience: int = Field(default=2, ge=1, le=20)

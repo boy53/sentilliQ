@@ -233,3 +233,56 @@ def test_train_classifier_converts_fp16_weights_to_float32(
     saved_dir = train_from_config(cfg)
     reloaded = AutoModelForSequenceClassification.from_pretrained(str(saved_dir))
     assert next(reloaded.parameters()).dtype == torch.float32
+
+
+def test_v2_trainer_options_calibration_coverage_and_probe_benchmark(
+    tmp_path: Path,
+    tiny_classifier_factory,
+) -> None:
+    """Verify grad accumulation, label smoothing, layer freezing, and 7-case probe runner."""
+    from scripts.benchmark_nlp_probe import run_probe_benchmark
+
+    base_dir = tiny_classifier_factory(task="credibility")
+    data_file = tmp_path / "v2_smoke.jsonl"
+    _write_synthetic_jsonl(data_file)
+    out_dir = tmp_path / "trained_v2_smoke"
+
+    cfg = TrainingConfig(
+        task="credibility",
+        model_id="smoke-v2-opts",
+        version="2.0.0",
+        base_model=str(base_dir),
+        dataset=DatasetConfig(
+            loader="generic",
+            label_scheme="LIAR_BINARY",
+            train_path=data_file,
+            split_field="split",
+            source_dataset="synthetic",
+        ),
+        labels=["reliable", "fake"],
+        label_polarity={"reliable": "reliable", "fake": "fake"},
+        max_length=32,
+        batch_size=3,
+        gradient_accumulation_steps=2,
+        label_smoothing=0.05,
+        freeze_encoder_layers=1,
+        eval_batch_size=4,
+        epochs=1,
+        device="cpu",
+        output_dir=out_dir,
+        training_datasets=["synthetic-v2-smoke"],
+    )
+
+    saved_dir = train_from_config(cfg)
+    log = json.loads((saved_dir / "training_log.json").read_text(encoding="utf-8"))
+    assert log["gradient_accumulation_steps"] == 2
+    assert log["label_smoothing"] == 0.05
+    assert log["frozen_parameter_tensors"] > 0
+
+    cal_path = calibrate_model(saved_dir, cfg, split="valid")
+    cal_data = json.loads(cal_path.read_text(encoding="utf-8"))
+    assert "selective_coverage_after_0_50" in cal_data
+
+    probe_report = run_probe_benchmark(model_dir=saved_dir, threshold=0.50)
+    assert probe_report["total_cases"] == 7
+    assert len(probe_report["cases"]) == 7

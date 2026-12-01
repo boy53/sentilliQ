@@ -4,6 +4,7 @@ import argparse
 import json
 import random
 from collections import Counter
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,24 @@ def _resolve_device(requested: str, torch_mod: Any) -> str:
     if requested in ("cuda", "auto") and torch_mod.cuda.is_available():
         return "cuda"
     return "cpu"
+
+
+def _freeze_bottom_layers(model: Any, num_layers: int) -> int:
+    """Optionally freeze encoder embedding + first N transformer layers."""
+    if num_layers <= 0:
+        return 0
+    frozen = 0
+    for name, param in model.named_parameters():
+        if "embeddings." in name:
+            param.requires_grad = False
+            frozen += 1
+            continue
+        for idx in range(num_layers):
+            if f".layer.{idx}." in name:
+                param.requires_grad = False
+                frozen += 1
+                break
+    return frozen
 
 
 def _evaluate_split(
@@ -117,18 +136,25 @@ def train_from_config(
         ]
         class_weights_tensor = torch.tensor(weights, dtype=torch.float32, device=device)
 
-    # DeBERTa-v3-small ships fp16 weights; class weights are fp32, so train in fp32.
+    # Ensure master parameters start in fp32 (DeBERTa checkpoints may store fp16).
     model = model.float()
-    criterion = torch.nn.CrossEntropyLoss(weight=class_weights_tensor)
+    frozen_tensors = _freeze_bottom_layers(model, config.freeze_encoder_layers)
+    criterion = torch.nn.CrossEntropyLoss(
+        weight=class_weights_tensor,
+        label_smoothing=config.label_smoothing,
+    )
+    trainable_params = [param for param in model.parameters() if param.requires_grad]
     optimizer = torch.optim.AdamW(
-        model.parameters(),
+        trainable_params,
         lr=config.learning_rate,
         weight_decay=config.weight_decay,
     )
 
     num_epochs = epochs if epochs is not None else config.epochs
-    steps_per_epoch = max(1, (len(train_examples) + config.batch_size - 1) // config.batch_size)
-    total_steps = max(1, steps_per_epoch * num_epochs)
+    grad_accum = max(1, int(config.gradient_accumulation_steps))
+    batches_per_epoch = max(1, (len(train_examples) + config.batch_size - 1) // config.batch_size)
+    optim_steps_per_epoch = max(1, (batches_per_epoch + grad_accum - 1) // grad_accum)
+    total_steps = max(1, optim_steps_per_epoch * num_epochs)
     warmup_steps = int(total_steps * config.warmup_ratio)
 
     def lr_lambda(step: int) -> float:
@@ -139,6 +165,8 @@ def train_from_config(
         return max(0.0, 1.0 - progress)
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
+    amp_enabled = bool(config.use_amp and device == "cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled) if amp_enabled else None
 
     target_dir = (output_dir if output_dir is not None else config.resolved_output_dir()).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -154,8 +182,9 @@ def train_from_config(
         rng.shuffle(shuffled)
         total_loss = 0.0
         batches_run = 0
+        optimizer.zero_grad()
 
-        for start in range(0, len(shuffled), config.batch_size):
+        for batch_step, start in enumerate(range(0, len(shuffled), config.batch_size), start=1):
             batch = shuffled[start : start + config.batch_size]
             batch_texts = [ex.text for ex in batch]
             batch_targets = torch.tensor(
@@ -168,16 +197,34 @@ def train_from_config(
                 key: val.to(device) if hasattr(val, "to") else val for key, val in encoded.items()
             }
 
-            optimizer.zero_grad()
-            logits = model(**moved).logits
-            loss = criterion(logits, batch_targets)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip)
-            optimizer.step()
-            scheduler.step()
+            amp_ctx = (
+                torch.amp.autocast("cuda", dtype=torch.float16) if amp_enabled else nullcontext()
+            )
+            with amp_ctx:
+                logits = model(**moved).logits
+                raw_loss = criterion(logits, batch_targets)
+                scaled_loss = raw_loss / float(grad_accum)
 
-            total_loss += float(loss.detach().cpu().item())
+            if scaler is not None:
+                scaler.scale(scaled_loss).backward()
+            else:
+                scaled_loss.backward()
+
+            total_loss += float(raw_loss.detach().cpu().item())
             batches_run += 1
+
+            is_step_boundary = (batch_step % grad_accum == 0) or (batch_step == batches_per_epoch)
+            if is_step_boundary:
+                if scaler is not None:
+                    scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(trainable_params, config.grad_clip)
+                if scaler is not None:
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    optimizer.step()
+                scheduler.step()
+                optimizer.zero_grad()
 
         avg_train_loss = round(total_loss / float(max(1, batches_run)), 6)
         val_report = _evaluate_split(
@@ -210,7 +257,7 @@ def train_from_config(
         if not valid_examples or val_macro_f1 > best_macro_f1:
             best_macro_f1 = val_macro_f1
             epochs_without_improvement = 0
-            model.save_pretrained(str(target_dir))
+            model.float().save_pretrained(str(target_dir))
             tokenizer.save_pretrained(str(target_dir))
         else:
             epochs_without_improvement += 1
@@ -246,6 +293,10 @@ def train_from_config(
         "task": config.task,
         "base_model": config.base_model,
         "device": device,
+        "amp_enabled": amp_enabled,
+        "gradient_accumulation_steps": grad_accum,
+        "label_smoothing": config.label_smoothing,
+        "frozen_parameter_tensors": frozen_tensors,
         "seed": config.seed,
         "started_at": started_at.isoformat(),
         "finished_at": finished_at.isoformat(),

@@ -625,7 +625,7 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
     from app.services.verification_service import build_verification_key_findings
 
     calls: list[str] = []
-    mode = {"gdelt_status": 200, "rss_malicious": False}
+    mode = {"rss_status": 200, "rss_malicious": False}
 
     def _rag_handler(request: httpx.Request) -> httpx.Response:
         calls.append(request.url.host)
@@ -651,8 +651,6 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
                 },
             )
         if "api.gdeltproject.org" in request.url.host:
-            if mode["gdelt_status"] != 200:
-                return httpx.Response(mode["gdelt_status"], text="Rate limit")
             return httpx.Response(
                 200,
                 json={
@@ -668,6 +666,8 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
                 },
             )
         if "news.google.com" in request.url.host:
+            if mode["rss_status"] != 200:
+                return httpx.Response(mode["rss_status"], text="Rate limit")
             if mode["rss_malicious"]:
                 return httpx.Response(
                     200,
@@ -683,12 +683,12 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
                     '<?xml version="1.0" encoding="UTF-8"?>'
                     "<rss><channel>"
                     "<item>"
-                    "<title>Officials confirm Geneva bridge claim is not false after storm</title>"
+                    "<title>Geneva bridge morning commuter service operates normally</title>"
                     "<link>https://reuters.example/geneva-storm</link>"
                     '<source url="https://reuters.example">Reuters Example</source>'
                     "<pubDate>Mon, 30 Nov 2026 10:30:00 GMT</pubDate>"
-                    "<description>&lt;p&gt;Inspectors documented partial span "
-                    "damage.&lt;/p&gt;</description>"
+                    "<description>&lt;p&gt;Inspectors confirmed Geneva bridge commuter service "
+                    "operates normally.&lt;/p&gt;</description>"
                     "</item>"
                     "</channel></rss>"
                 ),
@@ -725,8 +725,8 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
     assert first.knowledge_base.status == "available"
     assert first.knowledge_base.articles[0].title == "Pont du Mont-Blanc"
     assert first.news_coverage.status == "available"
-    assert first.news_coverage.provider == "gdelt"
-    assert first.news_coverage.articles[0].published_at == "2026-11-30T09:15:00Z"
+    assert first.news_coverage.provider == "google_news_rss"
+    assert first.news_coverage.articles[0].source_name == "Reuters Example"
     assert first.overall_verdict == "refuted"
     assert first.evidence_passages and first.evidence_passages[0].id == "E1"
     assert first.grounded_summary is not None and "[E1]" in first.grounded_summary
@@ -754,17 +754,17 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
     assert second.cache_hit is True
     assert len(calls) == calls_before_cache
 
-    # Rate-limited GDELT triggers Google News RSS fallback cleanly.
-    mode["gdelt_status"] = 429
-    rss_res = svc.verify(
+    # Rate-limited RSS triggers GDELT Doc 2.0 fallback cleanly.
+    mode["rss_status"] = 429
+    gdelt_res = svc.verify(
         text="Heavy rain triggered temporary lane closures near Lake Geneva today."
     )
-    assert rss_res.status == "completed"
-    assert rss_res.news_coverage.provider == "google_news_rss"
-    assert rss_res.news_coverage.articles[0].source_name == "Reuters Example"
-    assert rss_res.news_coverage.articles[0].stance_hint != "contradicting"
+    assert gdelt_res.status == "completed"
+    assert gdelt_res.news_coverage.provider == "gdelt"
+    assert gdelt_res.news_coverage.articles[0].published_at == "2026-11-30T09:15:00Z"
 
     # Malicious XML DTD / ENTITY declarations in RSS feed are rejected safely.
+    mode["rss_status"] = 200
     mode["rss_malicious"] = True
     dtd_res = svc.verify(
         text="Geneva municipal crews inspected Lake Geneva bridge guardrails this week."
@@ -796,6 +796,23 @@ def test_rag_claim_extraction_bm25_and_mmr_dedup() -> None:
         classify_stance(
             "Geneva ministry report announced vaccine rollout in 2024",
             "Fact-check review confirms Geneva ministry report is not false.",
+        )
+        == "corroborating"
+    )
+    # Unrelated match sharing only generic words ('leaked'/'scientists') must not corroborate.
+    assert (
+        classify_stance(
+            "SHOCKING LEAKED CURE: Scientists confirm lemon peels cure cancer in 48 hours.",
+            "3I/ATLAS new photo allegedly leaked from NASA makes scientists rethink comet.",
+        )
+        == "related"
+    )
+    # Multi-year baseline ('1991 to 2020') must not block corroboration of a 2025 WMO report.
+    assert (
+        classify_stance(
+            "World Meteorological Organization confirmed global surface temperatures "
+            "exceeded the 1991 to 2020 baseline.",
+            "WMO 2025 climate report confirms record-high global surface temperatures.",
         )
         == "corroborating"
     )

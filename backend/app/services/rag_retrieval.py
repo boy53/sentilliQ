@@ -326,11 +326,96 @@ _REFUTATION_CUES: tuple[str, ...] = (
     "baseless",
     "misleading",
     "no evidence",
+    "no scientific evidence",
     "did not happen",
     "never happened",
     "rumor",
     "fact check",
     "fact-check",
+    "conspiracy theory",
+    "conspiracy theories",
+    "pseudoscience",
+    "quackery",
+    "discredited",
+    "unproven",
+)
+
+_QUERY_NOISE_WORDS: frozenset[str] = frozenset(
+    {
+        "allegedly",
+        "breaking",
+        "claim",
+        "claimed",
+        "claims",
+        "confirm",
+        "confirmed",
+        "confirms",
+        "corrupt",
+        "every",
+        "exclusive",
+        "expose",
+        "exposed",
+        "forever",
+        "leaked",
+        "media",
+        "miracle",
+        "new",
+        "news",
+        "official",
+        "officials",
+        "people",
+        "photo",
+        "report",
+        "reported",
+        "reports",
+        "scientist",
+        "scientists",
+        "secret",
+        "shocking",
+        "silenced",
+        "truth",
+        "urgent",
+        "video",
+        "viral",
+        "watch",
+    }
+)
+
+_GENERIC_CORROBORATION_TERMS: frozenset[str] = frozenset(
+    {
+        "alleged",
+        "allegedly",
+        "break",
+        "breaking",
+        "claim",
+        "confirm",
+        "day",
+        "event",
+        "find",
+        "found",
+        "leak",
+        "leaked",
+        "make",
+        "media",
+        "new",
+        "news",
+        "official",
+        "people",
+        "photo",
+        "post",
+        "public",
+        "report",
+        "scientist",
+        "show",
+        "state",
+        "story",
+        "time",
+        "truth",
+        "update",
+        "video",
+        "viral",
+        "year",
+    }
 )
 
 _NEGATION_MARKERS: frozenset[str] = frozenset(
@@ -457,10 +542,12 @@ def extract_surface_query_tokens(
     ordered: list[str] = []
     seen_lower: set[str] = set()
 
-    def _add_candidate(term: str) -> None:
+    def _add_candidate(term: str, *, allow_noise: bool = False) -> None:
         cleaned = term.strip(".,:;!?\"'()[]{}")
         low = cleaned.lower()
         if not cleaned or low in seen_lower or low in STOP_WORDS:
+            return
+        if not allow_noise and low in _QUERY_NOISE_WORDS:
             return
         if cleaned.isdigit() or cleaned.upper() in _PRIORITY_SHORT_ACRONYMS or len(cleaned) >= 3:
             seen_lower.add(low)
@@ -476,7 +563,7 @@ def extract_surface_query_tokens(
         )
         for ent in sorted_entities:
             for part in re.findall(r"[A-Za-z0-9-]+", ent.text):
-                _add_candidate(part)
+                _add_candidate(part, allow_noise=True)
                 if len(ordered) >= max_terms:
                     return ordered
 
@@ -744,6 +831,7 @@ def classify_stance(
     entity_terms = _infer_proper_noun_terms(claim_or_query, entities)
     passage_terms = set(tokenize_terms(passage_text))
     shared_terms = claim_terms & passage_terms
+    substantive_shared = shared_terms - _GENERIC_CORROBORATION_TERMS
     overlap = len(shared_terms)
     if overlap < 2:
         return "related"
@@ -758,20 +846,32 @@ def classify_stance(
     if not negated_false and claim_neg != passage_neg and overlap >= 3:
         return "contradicting"
 
+    # Only block corroboration when both claim and passage cite a single conflicting event year.
     claim_years = set(re.findall(r"\b(?:19|20)\d{2}\b", claim_or_query))
     passage_years = set(re.findall(r"\b(?:19|20)\d{2}\b", passage_text))
-    if claim_years and passage_years and not (claim_years & passage_years):
+    if len(claim_years) == 1 and len(passage_years) == 1 and claim_years != passage_years:
+        return "related"
+
+    # Require substantive domain overlap (exclude generic words like 'leaked'/'confirm').
+    if len(substantive_shared) < 2:
         return "related"
 
     # Distinguish encyclopedic entity mentions from predicate/event corroboration.
-    predicate_terms = claim_terms - entity_terms
+    predicate_terms = (claim_terms - entity_terms) - _GENERIC_CORROBORATION_TERMS
     predicate_hits = len(predicate_terms & passage_terms)
     if source_type == "wikipedia":
-        if overlap >= 3 and predicate_hits >= 2:
+        if (len(substantive_shared) >= 3 and predicate_hits >= 2) or (
+            len(substantive_shared) >= 4 and predicate_hits >= 1
+        ):
             return "corroborating"
         return "related"
 
     if predicate_terms and predicate_hits == 0:
+        return "related"
+
+    substantive_claim_count = max(1, len(claim_terms - _GENERIC_CORROBORATION_TERMS))
+    coverage = len(substantive_shared) / substantive_claim_count
+    if len(substantive_shared) < 3 and coverage < 0.22:
         return "related"
 
     return "corroborating"
@@ -879,7 +979,10 @@ def rerank_evidence_passages(
                 source_type=cand.source_type,
             )
 
-        scored_rows.append((round(max(0.05, best_raw_score), 4), best_claim_idx, stance, cand))
+        final_score = round(max(0.05, best_raw_score), 4)
+        if final_score < 0.25 and cand.source_type != "fact_check":
+            continue
+        scored_rows.append((final_score, best_claim_idx, stance, cand))
 
     scored_rows.sort(key=lambda row: row[0], reverse=True)
 

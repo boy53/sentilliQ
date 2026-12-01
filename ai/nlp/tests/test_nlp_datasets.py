@@ -115,3 +115,60 @@ def test_fakenewsnet_loads_csv_field_exceeding_128kb_default_limit(tmp_path: Pat
     assert report.kept == 1
     total_loaded = sum(len(examples) for examples in splits.values())
     assert total_loaded == 1
+
+
+def test_prepare_v2_dataset_cleans_datelines_and_builds_leak_free_splits(tmp_path: Path) -> None:
+    """Boilerplate cleaner strips Reuters/wire prefixes and builds deduplicated combined splits."""
+    from ai.nlp.training.prepare_v2_dataset import (
+        build_combined_v2_dataset,
+        clean_news_boilerplate,
+        parse_gonzalo_csv_file,
+    )
+
+    cleaned = clean_news_boilerplate(
+        "WASHINGTON (Reuters) - Municipal officials confirmed transit maintenance today. "
+        "Featured image via ExampleBlog @reporter_handle",
+        title="Transit maintenance confirmed [IMAGE]",
+    )
+    assert "(Reuters)" not in cleaned
+    assert "WASHINGTON" not in cleaned
+    assert "Featured image" not in cleaned
+    assert "Transit maintenance confirmed" in cleaned
+
+    csv_file = tmp_path / "gonzalo_sample.csv"
+    csv_file.write_text(
+        ";title;text;label\n"
+        "0;City transit schedule update;LONDON (Reuters) - Commuter trains ran normally across "
+        "every central station after routine maintenance inspections completed today.;1\n"
+        "1;Shocking secret cure hoax;Viral social rumors claim lemons cure every disease "
+        "overnight while media cartels censor doctors everywhere today!;0\n",
+        encoding="utf-8",
+    )
+    parsed = parse_gonzalo_csv_file(csv_file, split_name="train", min_alpha_tokens=8)
+    assert [ex.label for ex in parsed] == ["reliable", "fake"]
+    assert "(Reuters)" not in parsed[0].text
+
+    liar_dir = tmp_path / "liar"
+    liar_dir.mkdir()
+    for split_name, stmt in (
+        ("train", "Public audit confirmed city reserve balances increased last quarter."),
+        ("valid", "Regional health data showed hospital capacity remained stable."),
+        ("test", "Municipal transport report documented zero service outages yesterday."),
+    ):
+        (liar_dir / f"{split_name}.tsv").write_text(
+            _liar_row(f"id-{split_name}", "true", stmt)
+            + "\n"
+            + _liar_row(f"id-{split_name}-f", "false", f"Fake claim {stmt}")
+            + "\n",
+            encoding="utf-8",
+        )
+
+    out_dir = tmp_path / "combined_v2"
+    built_dir = build_combined_v2_dataset(
+        output_dir=out_dir,
+        liar_dir=liar_dir,
+        fakenewsnet_dir=tmp_path / "no_fnn",
+        include_hf_news=False,
+    )
+    assert (built_dir / "train.tsv").is_file()
+    assert (built_dir / "dataset_audit.json").is_file()

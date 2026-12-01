@@ -859,41 +859,44 @@ class EvidenceVerificationService:
 
         exclude_norm = _normalize_compare_url(exclude_url)
         try:
-            gdelt_res = self._query_gdelt(
-                news_query, claim_text=claim_text, exclude_norm=exclude_norm
-            )
-            if gdelt_res.status == "available" and gdelt_res.articles:
-                return gdelt_res
-        except Exception as exc:
-            logger.warning(
-                "GDELT news lookup failed; trying RSS fallback.",
-                extra={"error_type": type(exc).__name__},
-            )
-            gdelt_res = NewsVerificationSourceResult(
-                status="error",
-                status_reason=f"GDELT lookup failed ({type(exc).__name__}).",
-                provider="gdelt",
-                query=news_query,
-            )
-
-        try:
             rss_res = self._query_google_news_rss(
                 news_query, claim_text=claim_text, exclude_norm=exclude_norm
             )
-            if rss_res.status == "available":
+            if rss_res.status == "available" and rss_res.articles:
                 return rss_res
-            return gdelt_res if gdelt_res.status == "available" else rss_res
         except Exception as exc:
             logger.warning(
-                "Google News RSS lookup failed cleanly.",
+                "Google News RSS lookup failed; trying GDELT fallback.",
                 extra={"error_type": type(exc).__name__},
+            )
+            rss_res = NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"Google News RSS lookup failed ({type(exc).__name__}).",
+                provider="google_news_rss",
+                query=news_query,
+            )
+
+        if rss_res.status == "error" and "DTD/ENTITY" in (rss_res.status_reason or ""):
+            return rss_res
+
+        try:
+            gdelt_res = self._query_gdelt(
+                news_query, claim_text=claim_text, exclude_norm=exclude_norm
             )
             if gdelt_res.status == "available":
                 return gdelt_res
+            return rss_res if rss_res.status == "available" else gdelt_res
+        except Exception as exc:
+            logger.warning(
+                "GDELT news fallback failed cleanly.",
+                extra={"error_type": type(exc).__name__},
+            )
+            if rss_res.status == "available":
+                return rss_res
             return NewsVerificationSourceResult(
                 status="error",
                 status_reason=f"Open news lookup failed ({type(exc).__name__}).",
-                provider="google_news_rss",
+                provider="gdelt",
                 query=news_query,
             )
 
