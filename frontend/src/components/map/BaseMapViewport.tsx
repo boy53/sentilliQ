@@ -27,7 +27,7 @@ import {
 import { Badge, Card, RiskTierBadge } from "../ui";
 
 const MARKER_COLORS: Record<LocationProvenance, string> = {
-  user_text: "#0d9488",
+  user_text: "#6366f1",
   ocr_text: "#f59e0b",
   exif_gps: "#10b981",
 };
@@ -140,7 +140,7 @@ export function BaseMapViewport({
 
         <p className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
           <Info
-            className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400"
+            className="h-3.5 w-3.5 shrink-0 text-slate-500"
             aria-hidden="true"
           />
           <span>
@@ -278,7 +278,7 @@ export function BaseMapViewport({
                             </p>
                             <Link
                               to={`/results/${encodeURIComponent(analysisContext.analysisId)}`}
-                              className="inline-block font-medium text-sky-700 hover:underline"
+                              className="inline-block font-medium text-slate-900 hover:underline dark:text-slate-100"
                             >
                               Open full report
                             </Link>
@@ -315,7 +315,7 @@ export function BaseMapViewport({
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
                         isSelected
-                          ? "border-teal-600 bg-teal-50 text-teal-900 dark:border-teal-400 dark:bg-teal-950/40 dark:text-teal-200"
+                          ? "border-slate-500 bg-slate-100 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
                       )}
                     >

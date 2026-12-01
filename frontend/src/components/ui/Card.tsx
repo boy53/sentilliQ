@@ -36,7 +36,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl",
+        "rounded-lg",
         CARD_VARIANTS[variant],
         CARD_PADDINGS[padding],
         className,

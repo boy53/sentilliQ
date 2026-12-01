@@ -227,9 +227,9 @@ export function VideoAnalysisFeature() {
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
               className={cn(
-                "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors",
+                "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors",
                 isDragging
-                  ? "border-slate-500 bg-slate-100/70 dark:border-slate-400 dark:bg-slate-900/60"
+                  ? "border-slate-500 bg-slate-100 dark:bg-slate-800"
                   : "border-slate-300 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-950/50",
               )}
             >
@@ -263,7 +263,7 @@ export function VideoAnalysisFeature() {
             </div>
 
             {file && previewUrl && (
-              <div className="grid gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800 lg:grid-cols-[1.2fr_1fr]">
+              <div className="grid gap-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800 lg:grid-cols-[1.2fr_1fr]">
                 <video
                   src={previewUrl}
                   controls
@@ -404,7 +404,7 @@ export function VideoAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Clip description or claim"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
 
@@ -438,7 +438,7 @@ export function VideoAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Channel or upload context"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -449,7 +449,7 @@ export function VideoAnalysisFeature() {
                 checked={skipCache}
                 onChange={(e) => setSkipCache(e.target.checked)}
                 disabled={submitting}
-                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-700 dark:text-slate-100"
+                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
               />
               Re-run even if analyzed before
             </label>
@@ -534,7 +534,7 @@ export function VideoAnalysisFeature() {
           {result && (
             <Link
               to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 hover:underline dark:text-slate-100"
             >
               Open full results report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

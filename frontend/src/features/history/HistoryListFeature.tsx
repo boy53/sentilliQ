@@ -199,7 +199,7 @@ export function HistoryListFeature() {
               setSearch(e.target.value);
             }}
             placeholder="Search"
-            className="h-9 w-full rounded-md border border-slate-200 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+            className="h-9 w-full rounded-md border border-slate-200 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
           />
         </label>
 
@@ -210,11 +210,10 @@ export function HistoryListFeature() {
             setPage(1);
             setInputType(e.target.value as InputType | "");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
         >
           <option value="">All types</option>
           <option value="text">Text</option>
-          <option value="url">URL</option>
           <option value="image">Image</option>
           <option value="meme">Meme</option>
           <option value="screenshot">Screenshot</option>
@@ -228,7 +227,7 @@ export function HistoryListFeature() {
             setPage(1);
             setStatusFilter(e.target.value as AnalysisStatus | "");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
         >
           <option value="">All statuses</option>
           <option value="completed">Completed</option>
@@ -245,7 +244,7 @@ export function HistoryListFeature() {
             setPage(1);
             setRiskTier(e.target.value as RiskTier | "");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
         >
           <option value="">All risk levels</option>
           <option value="low">Low</option>
@@ -261,7 +260,7 @@ export function HistoryListFeature() {
             setPage(1);
             setPageSize(Number(e.target.value));
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
         >
           <option value="12">12 / page</option>
           <option value="24">24 / page</option>
@@ -371,7 +370,7 @@ export function HistoryListFeature() {
 
                   <Link
                     to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                    className="mt-3 line-clamp-2 block text-sm font-medium text-slate-900 hover:text-sky-700 dark:text-slate-100 dark:hover:text-sky-400"
+                    className="mt-3 line-clamp-2 block text-sm font-medium text-slate-900 hover:text-slate-900 dark:hover:text-white"
                   >
                     {item.title_or_snippet || "Untitled"}
                   </Link>
@@ -409,7 +408,7 @@ export function HistoryListFeature() {
                       {item.location_count > 0 && (
                         <Link
                           to={`/map?analysisId=${encodeURIComponent(item.analysis_id)}`}
-                          className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-sky-700 dark:text-slate-300 dark:hover:text-sky-400"
+                          className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
                         >
                           <MapPin className="h-3 w-3" aria-hidden="true" />
                           Map
@@ -417,7 +416,7 @@ export function HistoryListFeature() {
                       )}
                       <Link
                         to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                        className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                        className="font-medium text-slate-900 hover:underline dark:text-slate-100"
                       >
                         View report
                       </Link>
@@ -490,7 +489,7 @@ export function HistoryListFeature() {
             aria-modal="true"
             aria-labelledby="confirm-delete-dialog-title"
             aria-describedby="confirm-delete-dialog-desc"
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-lg dark:border-slate-800 dark:bg-slate-900"
+            className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle

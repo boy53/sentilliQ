@@ -270,7 +270,7 @@ export function AnalysisResultsPage() {
                     navigate(`/results/${encodeURIComponent(e.target.value)}`);
                   }
                 }}
-                className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+                className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
               >
                 {pickerOptions.map(([id, label]) => (
                   <option key={id} value={id}>
@@ -340,7 +340,7 @@ export function AnalysisResultsPage() {
             <div className="flex flex-wrap justify-center gap-2">
               <Link
                 to="/analyze/text"
-                className="inline-flex h-8 items-center rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                className="inline-flex h-8 items-center rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
               >
                 Analyze text
               </Link>
@@ -378,7 +378,7 @@ export function AnalysisResultsPage() {
             aria-modal="true"
             aria-labelledby="confirm-report-delete-title"
             aria-describedby="confirm-report-delete-desc"
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-lg dark:border-slate-800 dark:bg-slate-900"
+            className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle

@@ -37,7 +37,7 @@ import {
 } from "../../utils";
 
 const LEGEND_ITEMS = [
-  { label: "Text", dotClass: "bg-teal-600" },
+  { label: "Text", dotClass: "bg-slate-500" },
   { label: "OCR", dotClass: "bg-amber-500" },
   { label: "Photo GPS", dotClass: "bg-emerald-500" },
 ] as const;
@@ -288,7 +288,7 @@ export function GeographicalDashboardFeature() {
               setSearchParams({});
             }
           }}
-          className="h-9 min-w-[210px] rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 min-w-[210px] rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
         >
           {selectableIds.length === 0 && (
             <option value="">No analyses available</option>
@@ -307,7 +307,7 @@ export function GeographicalDashboardFeature() {
             setSelectedLocationIdx(null);
             setProvenanceFilter(e.target.value as LocationProvenance | "all");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
         >
           <option value="all">All sources</option>
           <option value="user_text">Text</option>
@@ -322,7 +322,7 @@ export function GeographicalDashboardFeature() {
             setSelectedLocationIdx(null);
             setCountryFilter(e.target.value);
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
         >
           <option value="all">All countries</option>
           {countryOptions.map(([code, name]) => (
@@ -339,7 +339,7 @@ export function GeographicalDashboardFeature() {
             setSelectedLocationIdx(null);
             setEntityTypeFilter(e.target.value as LocationEntityType | "all");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
         >
           <option value="all">All entity types</option>
           <option value="GPE">GPE (City / Country)</option>
@@ -363,7 +363,7 @@ export function GeographicalDashboardFeature() {
               setLocationSearch(e.target.value);
             }}
             placeholder="Filter by city, country, or mention..."
-            className="h-9 w-full rounded-md border border-slate-200 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+            className="h-9 w-full rounded-md border border-slate-200 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
           />
         </label>
 
@@ -437,7 +437,7 @@ export function GeographicalDashboardFeature() {
 
             <Link
               to={`/results/${encodeURIComponent(activeReport.analysis_id)}`}
-              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-slate-900 hover:underline dark:text-slate-100"
             >
               Open full report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -509,7 +509,7 @@ export function GeographicalDashboardFeature() {
             <div className="flex flex-wrap justify-center gap-2">
               <Link
                 to="/analyze/text"
-                className="inline-flex h-8 items-center rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                className="inline-flex h-8 items-center rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
               >
                 Analyze text
               </Link>

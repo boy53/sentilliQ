@@ -4,7 +4,6 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
-  Link2,
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,15 +19,12 @@ import {
   CardSkeleton,
   CardTitle,
   DistributionBarList,
-  DonutChart,
   EmptyState,
   ErrorAlert,
   RiskTierBadge,
-  StatCard,
   type ActivityDayBucket,
   type BadgeVariant,
   type DistributionBarItem,
-  type DonutSegment,
   type StatStatus,
 } from "../../components/ui";
 import { useDashboardTelemetry } from "../../hooks";
@@ -59,7 +55,6 @@ interface DashboardStateData {
   meme: number;
   screenshot: number;
   video: number;
-  url: number;
   recent: AnalysisHistoryItem[];
   sampleCount: number;
   completedCount: number;
@@ -186,41 +181,30 @@ export function OverviewDashboardFeature() {
 
     void (async () => {
       try {
-        const [
-          allRes,
-          textRes,
-          urlRes,
-          imageRes,
-          memeRes,
-          screenshotRes,
-          videoRes,
-        ] = await Promise.all([
-          listAnalyses({ page: 1, page_size: 100 }, controller.signal),
-          listAnalyses(
-            { page: 1, page_size: 1, input_type: "text" },
-            controller.signal,
-          ),
-          listAnalyses(
-            { page: 1, page_size: 1, input_type: "url" },
-            controller.signal,
-          ),
-          listAnalyses(
-            { page: 1, page_size: 1, input_type: "image" },
-            controller.signal,
-          ),
-          listAnalyses(
-            { page: 1, page_size: 1, input_type: "meme" },
-            controller.signal,
-          ),
-          listAnalyses(
-            { page: 1, page_size: 1, input_type: "screenshot" },
-            controller.signal,
-          ),
-          listAnalyses(
-            { page: 1, page_size: 1, input_type: "video" },
-            controller.signal,
-          ),
-        ]);
+        const [allRes, textRes, imageRes, memeRes, screenshotRes, videoRes] =
+          await Promise.all([
+            listAnalyses({ page: 1, page_size: 100 }, controller.signal),
+            listAnalyses(
+              { page: 1, page_size: 1, input_type: "text" },
+              controller.signal,
+            ),
+            listAnalyses(
+              { page: 1, page_size: 1, input_type: "image" },
+              controller.signal,
+            ),
+            listAnalyses(
+              { page: 1, page_size: 1, input_type: "meme" },
+              controller.signal,
+            ),
+            listAnalyses(
+              { page: 1, page_size: 1, input_type: "screenshot" },
+              controller.signal,
+            ),
+            listAnalyses(
+              { page: 1, page_size: 1, input_type: "video" },
+              controller.signal,
+            ),
+          ]);
 
         if (controller.signal.aborted) {
           return;
@@ -293,7 +277,6 @@ export function OverviewDashboardFeature() {
           meme: memeRes.total,
           screenshot: screenshotRes.total,
           video: videoRes.total,
-          url: urlRes.total,
           recent: allRes.items.slice(0, 6),
           sampleCount: allRes.items.length,
           completedCount,
@@ -326,19 +309,19 @@ export function OverviewDashboardFeature() {
             id: "text",
             label: "Text",
             count: data.text,
-            tone: "teal",
+            tone: "slate",
           },
           {
             id: "image",
             label: "Image",
             count: data.imageOnly,
-            tone: "sky",
+            tone: "slate",
           },
           {
             id: "meme",
             label: "Meme",
             count: data.meme,
-            tone: "emerald",
+            tone: "slate",
           },
           {
             id: "screenshot",
@@ -350,23 +333,10 @@ export function OverviewDashboardFeature() {
             id: "video",
             label: "Video",
             count: data.video,
-            tone: "amber",
-          },
-          {
-            id: "url",
-            label: "URL",
-            count: data.url,
-            tone: "rose",
+            tone: "slate",
           },
         ]
       : [];
-
-  const contentTypeDonut: DonutSegment[] = contentTypeBars.map((bar) => ({
-    id: bar.id,
-    label: bar.label,
-    count: bar.count,
-    tone: bar.tone,
-  }));
 
   const classificationBars: DistributionBarItem[] =
     data && data.classificationCounts && data.total > 0
@@ -375,19 +345,19 @@ export function OverviewDashboardFeature() {
             id: "low",
             label: "Low risk",
             count: data.classificationCounts.low,
-            tone: "emerald",
+            tone: "slate",
           },
           {
             id: "moderate",
             label: "Moderate risk",
             count: data.classificationCounts.moderate,
-            tone: "amber",
+            tone: "slate",
           },
           {
             id: "high",
             label: "High risk",
             count: data.classificationCounts.high,
-            tone: "rose",
+            tone: "slate",
           },
           {
             id: "inconclusive",
@@ -401,7 +371,7 @@ export function OverviewDashboardFeature() {
                   id: "unscored",
                   label: "Not scored",
                   count: data.classificationCounts.unscored,
-                  tone: "teal" as const,
+                  tone: "slate" as const,
                 },
               ]
             : []),
@@ -596,38 +566,67 @@ export function OverviewDashboardFeature() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          <Link
-            to="/analyze/text"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
-          >
-            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze text
-          </Link>
-          <Link
-            to="/analyze/url"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze URL
-          </Link>
-          <Link
-            to="/analyze/image"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze image
-          </Link>
-          <Link
-            to="/analyze/video"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Film className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze video
-          </Link>
-        </div>
+      <div>
+        <p className="max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+          sentilliQ checks text, images, and video for linguistic credibility
+          signals. It does not fact-check against live sources.
+        </p>
+        <p className="mt-2 text-xs tabular-nums text-slate-500 dark:text-slate-400">
+          {data
+            ? `${data.total} analyses · ${data.text} text · ${data.imageTotal} image · ${data.video} video`
+            : "Loading counts…"}
+        </p>
+      </div>
 
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Link
+          to="/analyze/text"
+          className="rounded-md border border-slate-200 bg-white p-4 transition-colors hover:border-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600"
+        >
+          <FileText
+            className="h-5 w-5 text-slate-500 dark:text-slate-400"
+            aria-hidden="true"
+          />
+          <span className="mt-3 block text-sm font-medium text-slate-900 dark:text-slate-100">
+            Text analysis
+          </span>
+          <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Check a claim or article
+          </span>
+        </Link>
+        <Link
+          to="/analyze/image"
+          className="rounded-md border border-slate-200 bg-white p-4 transition-colors hover:border-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600"
+        >
+          <ImageIcon
+            className="h-5 w-5 text-slate-500 dark:text-slate-400"
+            aria-hidden="true"
+          />
+          <span className="mt-3 block text-sm font-medium text-slate-900 dark:text-slate-100">
+            Image analysis
+          </span>
+          <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Check an image, meme, or screenshot
+          </span>
+        </Link>
+        <Link
+          to="/analyze/video"
+          className="rounded-md border border-slate-200 bg-white p-4 transition-colors hover:border-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600"
+        >
+          <Film
+            className="h-5 w-5 text-slate-500 dark:text-slate-400"
+            aria-hidden="true"
+          />
+          <span className="mt-3 block text-sm font-medium text-slate-900 dark:text-slate-100">
+            Video analysis
+          </span>
+          <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Check a short clip
+          </span>
+        </Link>
+      </div>
+
+      <div className="flex justify-end">
         <Button
           variant="ghost"
           size="sm"
@@ -651,8 +650,7 @@ export function OverviewDashboardFeature() {
       )}
 
       {loading && !data && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <CardSkeleton lines={2} />
+        <div className="grid gap-4 sm:grid-cols-3">
           <CardSkeleton lines={2} />
           <CardSkeleton lines={2} />
           <CardSkeleton lines={2} />
@@ -667,59 +665,24 @@ export function OverviewDashboardFeature() {
         />
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Total analyses"
-          value={data ? String(data.total) : "—"}
-        />
-        <StatCard
-          label="Text analyses"
-          value={data ? String(data.text) : "—"}
-          meta="Claims and articles"
-        />
-        <StatCard
-          label="Image analyses"
-          value={data ? String(data.imageTotal) : "—"}
-          meta="Images, memes, screenshots"
-        />
-        <StatCard
-          label="Video analyses"
-          value={data ? String(data.video) : "—"}
-          meta="Clips up to 60 s"
-        />
-      </div>
-
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <div>
               <CardTitle>Analysis activity</CardTitle>
-              <CardDescription>
-                {data && data.total > data.sampleCount
-                  ? `Last 7 days (latest ${data.sampleCount} analyses)`
-                  : "Last 7 days"}
-              </CardDescription>
+              <CardDescription>Last 7 days.</CardDescription>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent>
             {!data || data.activityBuckets.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 No activity yet.
               </p>
             ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant="success">
-                    Completed: {data.completedCount}
-                  </Badge>
-                  <Badge variant="warning">Partial: {data.partialCount}</Badge>
-                  <Badge variant="danger">Failed: {data.failedCount}</Badge>
-                </div>
-                <ActivityTimelineChart
-                  buckets={data.activityBuckets}
-                  ariaLabel="7-day analysis activity"
-                />
-              </>
+              <ActivityTimelineChart
+                buckets={data.activityBuckets}
+                ariaLabel="7-day analysis activity"
+              />
             )}
           </CardContent>
         </Card>
@@ -737,18 +700,11 @@ export function OverviewDashboardFeature() {
                 No data yet.
               </p>
             ) : (
-              <div className="grid gap-5 sm:grid-cols-[auto_1fr] sm:items-center">
-                <DonutChart
-                  segments={contentTypeDonut}
-                  total={data.total}
-                  ariaLabel="Content type distribution"
-                />
-                <DistributionBarList
-                  items={contentTypeBars}
-                  total={data.total}
-                  ariaLabel="Content type breakdown"
-                />
-              </div>
+              <DistributionBarList
+                items={contentTypeBars}
+                total={data.total}
+                ariaLabel="Content type breakdown"
+              />
             )}
           </CardContent>
         </Card>
@@ -876,7 +832,7 @@ export function OverviewDashboardFeature() {
           </div>
           <Link
             to="/history"
-            className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-900 hover:underline dark:text-slate-100"
           >
             All history
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -917,7 +873,7 @@ export function OverviewDashboardFeature() {
                     </div>
                     <Link
                       to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                      className="block truncate text-sm font-medium text-slate-900 hover:text-sky-700 dark:text-slate-100 dark:hover:text-sky-400"
+                      className="block truncate text-sm font-medium text-slate-900 hover:underline dark:text-slate-100"
                     >
                       {item.title_or_snippet || item.analysis_id}
                     </Link>
@@ -935,7 +891,7 @@ export function OverviewDashboardFeature() {
                     </span>
                     <Link
                       to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                      className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                      className="font-medium text-slate-900 hover:underline dark:text-slate-100"
                     >
                       Open
                     </Link>

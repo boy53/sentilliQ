@@ -51,7 +51,7 @@ function SidebarNavContent({
             className={({ isActive }) =>
               cn(
                 "group flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:focus-visible:ring-slate-400",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                 collapsed && "justify-center px-2",
                 isActive
                   ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white"
@@ -131,7 +131,7 @@ export function Sidebar({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="relative z-50 flex h-full w-64 max-w-[85vw] flex-col border-r border-slate-200 bg-slate-50 shadow-lg dark:border-slate-800 dark:bg-slate-950"
+            className="relative z-50 flex h-full w-64 max-w-[85vw] flex-col border-r border-slate-200 bg-slate-50 shadow-sm dark:border-slate-800 dark:bg-slate-950"
           >
             <button
               type="button"

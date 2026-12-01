@@ -17,7 +17,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-slate-900 text-white shadow-sm hover:bg-slate-800 active:bg-slate-950 disabled:bg-slate-900/50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white dark:active:bg-slate-200 dark:disabled:bg-slate-100/50",
+    "bg-slate-900 text-white shadow-sm hover:bg-slate-800 active:bg-slate-950 disabled:bg-slate-900/50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 dark:active:bg-slate-100 dark:disabled:bg-white/50",
   secondary:
     "bg-slate-200 text-slate-900 hover:bg-slate-300/80 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/80",
   outline:
@@ -30,9 +30,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
   sm: "h-8 rounded-md px-3 text-xs gap-1.5",
-  md: "h-9 rounded-lg px-4 text-sm gap-2",
-  lg: "h-11 rounded-lg px-5 text-sm gap-2",
-  icon: "h-9 w-9 rounded-lg p-0",
+  md: "h-9 rounded-md px-4 text-sm gap-2",
+  lg: "h-11 rounded-md px-5 text-sm gap-2",
+  icon: "h-9 w-9 rounded-md p-0",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -61,7 +61,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={isLoading ? "true" : undefined}
         className={cn(
           "inline-flex items-center justify-center font-medium transition-colors duration-150",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-slate-400 dark:focus-visible:ring-offset-slate-950",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-950",
           "disabled:cursor-not-allowed disabled:opacity-60",
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],

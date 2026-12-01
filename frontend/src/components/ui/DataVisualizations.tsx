@@ -74,20 +74,16 @@ export interface ConfidenceGaugeProps {
   className?: string;
 }
 
+/** Plain confidence readout: a number and a single neutral bar. */
 export function ConfidenceGauge({
   value,
   label = "Confidence",
-  size = 112,
   className,
 }: ConfidenceGaugeProps) {
   const isEvaluated =
     value !== null && !Number.isNaN(value) && Number.isFinite(value);
   const clamped = isEvaluated ? Math.max(0, Math.min(1, value)) : 0;
   const percent = isEvaluated ? Math.round(clamped * 100) : 0;
-
-  const radius = 42;
-  const circumference = Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - clamped);
 
   return (
     <div
@@ -97,47 +93,27 @@ export function ConfidenceGauge({
       aria-valuemax={100}
       aria-valuenow={isEvaluated ? percent : undefined}
       aria-valuetext={isEvaluated ? `${percent}%` : "Not evaluated"}
-      className={cn("inline-flex flex-col items-center", className)}
+      className={cn("w-40 space-y-1.5", className)}
     >
-      <svg
-        width={size}
-        height={Math.round(size * 0.62)}
-        viewBox="0 0 110 68"
-        aria-hidden="true"
-      >
-        <path
-          d="M 13 55 A 42 42 0 0 1 97 55"
-          fill="none"
-          strokeWidth="9"
-          strokeLinecap="round"
-          className="stroke-slate-200 dark:stroke-slate-800"
-        />
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+          {label}
+        </span>
+        <span className="tabular-nums text-lg font-semibold text-slate-900 dark:text-slate-100">
+          {isEvaluated ? `${percent}%` : "—"}
+        </span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
         {isEvaluated && (
-          <path
-            d="M 13 55 A 42 42 0 0 1 97 55"
-            fill="none"
-            strokeWidth="9"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={strokeDashoffset}
-            className="stroke-teal-600 transition-[stroke-dashoffset] duration-300 dark:stroke-teal-400"
+          <div
+            className="h-full rounded-full bg-slate-900 dark:bg-white"
+            style={{ width: `${percent}%` }}
           />
         )}
-        <text
-          x="55"
-          y="48"
-          textAnchor="middle"
-          className="fill-slate-900 text-sm font-semibold dark:fill-slate-100"
-        >
-          {isEvaluated ? `${percent}%` : "—"}
-        </text>
-      </svg>
-      <span className="mt-1 text-xs font-medium text-slate-600 dark:text-slate-300">
-        {label}
-      </span>
-      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+      </div>
+      <p className="text-[11px] text-slate-500 dark:text-slate-400">
         {isEvaluated ? formatScorePercent(clamped) : "Not evaluated"}
-      </span>
+      </p>
     </div>
   );
 }
@@ -148,13 +124,6 @@ export interface RiskSpectrumBarProps {
   label?: string;
   className?: string;
 }
-
-const SPECTRUM_FILL: Record<RiskTier, string> = {
-  low: "bg-emerald-500",
-  moderate: "bg-amber-500",
-  high: "bg-rose-500",
-  inconclusive: "bg-slate-400",
-};
 
 export function RiskSpectrumBar({
   score,
@@ -187,14 +156,11 @@ export function RiskSpectrumBar({
         aria-valuemax={100}
         aria-valuenow={isEvaluated ? percent : undefined}
         aria-valuetext={isEvaluated ? `${percent}%` : "No score"}
-        className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+        className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
       >
         {isEvaluated && (
           <div
-            className={cn(
-              "h-full rounded-full transition-all duration-300",
-              SPECTRUM_FILL[inferredTier],
-            )}
+            className="h-full rounded-full bg-slate-900 dark:bg-white"
             style={{ width: `${percent}%` }}
           />
         )}
@@ -204,29 +170,16 @@ export function RiskSpectrumBar({
         <span>Moderate</span>
         <span>High</span>
       </div>
+      <p className="sr-only">Risk tier: {inferredTier}</p>
     </div>
   );
 }
 
-export type ChartTone = "teal" | "sky" | "amber" | "emerald" | "rose" | "slate";
+export type ChartTone =
+  "indigo" | "sky" | "amber" | "emerald" | "rose" | "slate";
 
-const TONE_BG_CLASSES: Record<ChartTone, string> = {
-  teal: "bg-teal-600",
-  sky: "bg-sky-500",
-  amber: "bg-amber-500",
-  emerald: "bg-emerald-500",
-  rose: "bg-rose-500",
-  slate: "bg-slate-400",
-};
-
-const TONE_STROKE_CLASSES: Record<ChartTone, string> = {
-  teal: "stroke-teal-600",
-  sky: "stroke-sky-500",
-  amber: "stroke-amber-500",
-  emerald: "stroke-emerald-500",
-  rose: "stroke-rose-500",
-  slate: "stroke-slate-400",
-};
+/** All tones render the same neutral fill; the type stays for callers. */
+const TONE_BAR_CLASS = "bg-slate-900 dark:bg-white";
 
 export interface DistributionBarItem {
   id: string;
@@ -271,20 +224,12 @@ export function DistributionBarList({
         const safeCount = Math.max(0, item.count);
         const pct = total > 0 ? Math.min(100, (safeCount / total) * 100) : 0;
         const roundedPct = Math.round(pct);
-        const tone = item.tone ?? "teal";
         const valueText = `${safeCount} of ${total} (${pct.toFixed(1)}%)`;
 
         return (
           <li key={item.id} className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className={cn(
-                    "h-2 w-2 shrink-0 rounded-full",
-                    TONE_BG_CLASSES[tone],
-                  )}
-                  aria-hidden="true"
-                />
                 <span className="truncate font-medium text-slate-800 dark:text-slate-200">
                   {item.label}
                 </span>
@@ -308,10 +253,7 @@ export function DistributionBarList({
               className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
             >
               <div
-                className={cn(
-                  "h-full rounded-full transition-all duration-300",
-                  TONE_BG_CLASSES[tone],
-                )}
+                className={cn("h-full rounded-full", TONE_BAR_CLASS)}
                 style={{ width: `${pct}%` }}
               />
             </div>
@@ -338,77 +280,42 @@ export interface DonutChartProps {
   className?: string;
 }
 
+/** Plain list replacement for the donut chart: label and count per segment. */
 export function DonutChart({
   segments,
   total,
   unitLabel = "total",
   ariaLabel,
-  size = 132,
   className,
 }: DonutChartProps) {
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
   const positiveSegments = segments.filter((s) => s.count > 0);
-  const sumPositive = positiveSegments.reduce((acc, s) => acc + s.count, 0);
-  const denominator = total > 0 ? total : sumPositive;
-
-  let cumulativeFraction = 0;
   const summary =
     positiveSegments.length > 0
       ? positiveSegments.map((s) => `${s.label}: ${s.count}`).join(", ")
       : "No records";
 
   return (
-    <div className={cn("inline-flex flex-col items-center", className)}>
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 120 120"
-        role="img"
-        aria-label={`${ariaLabel} (${summary})`}
-      >
-        <circle
-          cx="60"
-          cy="60"
-          r={radius}
-          fill="none"
-          strokeWidth="14"
-          className="stroke-slate-200 dark:stroke-slate-800"
-        />
-        {denominator > 0 &&
-          positiveSegments.map((segment) => {
-            const fraction = segment.count / denominator;
-            const dashLength = fraction * circumference;
-            const dashOffset = -cumulativeFraction * circumference;
-            cumulativeFraction += fraction;
-            const tone = segment.tone ?? "teal";
-            return (
-              <circle
-                key={segment.id}
-                cx="60"
-                cy="60"
-                r={radius}
-                fill="none"
-                strokeWidth="14"
-                strokeDasharray={`${dashLength} ${circumference}`}
-                strokeDashoffset={dashOffset}
-                transform="rotate(-90 60 60)"
-                className={cn(
-                  "transition-[stroke-dasharray,stroke-dashoffset] duration-300",
-                  TONE_STROKE_CLASSES[tone],
-                )}
-              />
-            );
-          })}
-        <text
-          x="60"
-          y="64"
-          textAnchor="middle"
-          className="fill-slate-900 text-xs font-semibold dark:fill-slate-100"
-        >
-          {total} {unitLabel}
-        </text>
-      </svg>
+    <div className={cn("space-y-2", className)} aria-label={ariaLabel}>
+      <p className="tabular-nums text-sm font-semibold text-slate-900 dark:text-slate-100">
+        {total} {unitLabel}
+      </p>
+      <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+        {positiveSegments.map((segment) => (
+          <li
+            key={segment.id}
+            className="flex items-center justify-between gap-2"
+          >
+            <span>{segment.label}</span>
+            <span className="tabular-nums font-mono text-[11px]">
+              {segment.count}
+              {total > 0
+                ? ` (${((segment.count / total) * 100).toFixed(1)}%)`
+                : ""}
+            </span>
+          </li>
+        ))}
+        {positiveSegments.length === 0 && <li>{summary}</li>}
+      </ul>
     </div>
   );
 }
@@ -429,6 +336,7 @@ export interface ActivityTimelineChartProps {
   className?: string;
 }
 
+/** Plain 7-day list instead of a stacked bar chart. */
 export function ActivityTimelineChart({
   buckets,
   ariaLabel,
@@ -448,102 +356,29 @@ export function ActivityTimelineChart({
   }
 
   return (
-    <div className={cn("space-y-3", className)}>
-      <ul
-        role="list"
-        aria-label={ariaLabel}
-        className="grid h-36 grid-cols-7 items-end gap-2 border-b border-slate-200 pb-2 dark:border-slate-800"
-      >
-        {buckets.map((bucket) => {
-          const otherCount = Math.max(
-            0,
-            bucket.total - bucket.completed - bucket.partial - bucket.failed,
-          );
-          const barHeightPct =
-            maxCount > 0 ? Math.round((bucket.total / maxCount) * 100) : 0;
-          const labelDesc = `${bucket.label}: ${bucket.total} analyses (${bucket.completed} completed, ${bucket.partial} partial, ${bucket.failed} failed)`;
-
-          return (
-            <li
-              key={bucket.dateKey}
-              aria-label={labelDesc}
-              title={labelDesc}
-              className="flex h-full flex-col items-center justify-end gap-1.5"
-            >
-              <span className="sr-only">{labelDesc}</span>
-              <div className="flex h-24 w-full max-w-[34px] items-end justify-center rounded-md bg-slate-100 p-0.5 dark:bg-slate-800/60">
-                {bucket.total > 0 && (
-                  <div
-                    className="flex w-full flex-col-reverse overflow-hidden rounded-sm"
-                    style={{ height: `${Math.max(10, barHeightPct)}%` }}
-                  >
-                    {bucket.completed > 0 && (
-                      <div
-                        className="w-full bg-emerald-500"
-                        style={{
-                          height: `${(bucket.completed / bucket.total) * 100}%`,
-                        }}
-                      />
-                    )}
-                    {bucket.partial > 0 && (
-                      <div
-                        className="w-full bg-amber-500"
-                        style={{
-                          height: `${(bucket.partial / bucket.total) * 100}%`,
-                        }}
-                      />
-                    )}
-                    {bucket.failed > 0 && (
-                      <div
-                        className="w-full bg-rose-500"
-                        style={{
-                          height: `${(bucket.failed / bucket.total) * 100}%`,
-                        }}
-                      />
-                    )}
-                    {otherCount > 0 && (
-                      <div
-                        className="w-full bg-sky-500"
-                        style={{
-                          height: `${(otherCount / bucket.total) * 100}%`,
-                        }}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-              <span className="truncate text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
-                {bucket.label}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className="h-2 w-2 rounded-full bg-emerald-500"
-            aria-hidden="true"
-          />
-          Completed
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className="h-2 w-2 rounded-full bg-amber-500"
-            aria-hidden="true"
-          />
-          Partial
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className="h-2 w-2 rounded-full bg-rose-500"
-            aria-hidden="true"
-          />
-          Failed
-        </span>
-      </div>
-    </div>
+    <ul
+      role="list"
+      aria-label={ariaLabel}
+      className={cn(
+        "divide-y divide-slate-200 text-xs dark:divide-slate-800",
+        className,
+      )}
+    >
+      {buckets.map((bucket) => (
+        <li
+          key={bucket.dateKey}
+          className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+        >
+          <span className="font-medium text-slate-800 dark:text-slate-200">
+            {bucket.label}
+          </span>
+          <span className="tabular-nums text-slate-500 dark:text-slate-400">
+            {bucket.total} {bucket.total === 1 ? "analysis" : "analyses"}
+            {` (${bucket.completed} completed, ${bucket.partial} partial, ${bucket.failed} failed)`}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -599,14 +434,8 @@ export function ModuleConfidenceBar({
         {isEvaluated && (
           <div
             className={cn(
-              "h-full rounded-full transition-all duration-300",
-              unavailable
-                ? "bg-slate-400"
-                : clamped >= 0.8
-                  ? "bg-emerald-500"
-                  : clamped >= 0.5
-                    ? "bg-sky-500"
-                    : "bg-amber-500",
+              "h-full rounded-full",
+              unavailable ? "bg-slate-400" : "bg-slate-900 dark:bg-white",
             )}
             style={{ width: `${percent}%` }}
           />
@@ -620,19 +449,16 @@ export interface ModalityWeightSegment {
   modality: string;
   weight: number;
   active?: boolean;
-  tone?: "teal" | "sky" | "amber" | "emerald" | "slate";
+  tone?: "indigo" | "sky" | "amber" | "emerald" | "slate";
 }
 
-const SEGMENT_TONES: Record<
-  NonNullable<ModalityWeightSegment["tone"]>,
-  string
-> = {
-  teal: "bg-teal-600",
-  sky: "bg-sky-500",
-  amber: "bg-amber-500",
-  emerald: "bg-emerald-500",
-  slate: "bg-slate-400",
-};
+const WEIGHT_SHADES: readonly string[] = [
+  "bg-slate-900 dark:bg-white",
+  "bg-slate-500",
+  "bg-slate-400",
+  "bg-slate-300 dark:bg-slate-600",
+  "bg-slate-200 dark:bg-slate-700",
+];
 
 export function ModalityWeightBar({
   items,
@@ -659,21 +485,20 @@ export function ModalityWeightBar({
         )}
       </div>
       <div
-        className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+        className="flex h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
         aria-label={label}
       >
         {total > 0 &&
-          items.map((item) => {
+          items.map((item, index) => {
             const widthPct = (Math.max(0, item.weight) / total) * 100;
-            const tone = item.tone ?? "teal";
             return (
               <div
                 key={item.modality}
                 className={cn(
-                  "h-full transition-all duration-300",
+                  "h-full",
                   item.active === false
                     ? "bg-slate-300 dark:bg-slate-700"
-                    : SEGMENT_TONES[tone],
+                    : WEIGHT_SHADES[index % WEIGHT_SHADES.length],
                 )}
                 style={{ width: `${widthPct}%` }}
                 title={`${item.modality}: ${Math.round(item.weight * 100)}%`}
@@ -682,27 +507,26 @@ export function ModalityWeightBar({
           })}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
-        {items.map((item) => {
-          const tone = item.tone ?? "teal";
-          return (
+        {items.map((item, index) => (
+          <span
+            key={item.modality}
+            className="inline-flex items-center gap-1.5"
+          >
             <span
-              key={item.modality}
-              className="inline-flex items-center gap-1.5"
-            >
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  item.active === false ? "bg-slate-400" : SEGMENT_TONES[tone],
-                )}
-                aria-hidden="true"
-              />
-              <span>{item.modality}</span>
-              <span className="tabular-nums font-mono text-slate-500 dark:text-slate-400">
-                {Math.round(item.weight * 100)}%
-              </span>
+              className={cn(
+                "h-2 w-2 rounded-full",
+                item.active === false
+                  ? "bg-slate-400"
+                  : WEIGHT_SHADES[index % WEIGHT_SHADES.length],
+              )}
+              aria-hidden="true"
+            />
+            <span>{item.modality}</span>
+            <span className="tabular-nums font-mono text-slate-500 dark:text-slate-400">
+              {Math.round(item.weight * 100)}%
             </span>
-          );
-        })}
+          </span>
+        ))}
       </div>
     </div>
   );

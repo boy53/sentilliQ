@@ -41,7 +41,6 @@ import {
   formatScorePercent,
   formatTimestamp,
 } from "../../utils";
-import { VerificationEvidenceSection } from "./VerificationEvidenceSection";
 
 const SAFE_ELA_ARTIFACT_URL_RE = /^\/media\/ela\/[0-9a-fA-F-]+\.png$/;
 
@@ -71,10 +70,10 @@ const MODALITY_LABELS: Record<ModalityName, string> = {
 };
 
 const WEIGHT_TONES: Record<ModalityName, ModalityWeightSegment["tone"]> = {
-  nlp: "teal",
-  vision: "sky",
-  ocr: "amber",
-  geolocation: "emerald",
+  nlp: "slate",
+  vision: "slate",
+  ocr: "slate",
+  geolocation: "slate",
   cross_modal: "slate",
 };
 
@@ -194,24 +193,6 @@ function resolveKeyFindingSource(
   if (lower.includes("cross-modal")) {
     return `Cross-modal (${formatModelOriginLabel(finalResult?.cross_modal?.model_meta, "Alignment check")})`;
   }
-  if (lower.includes("live rag verification")) {
-    return "Live RAG verification";
-  }
-  if (lower.includes("wikipedia reference")) {
-    return "Wikipedia reference RAG";
-  }
-  if (lower.includes("news cross-check")) {
-    return "Open-news cross-check";
-  }
-  if (lower.includes("google fact check")) {
-    return "Google Fact Check API";
-  }
-  if (lower.includes("claimbuster")) {
-    return "ClaimBuster API";
-  }
-  if (lower.includes("newsapi")) {
-    return "NewsAPI coverage";
-  }
   return "Score fusion aggregator";
 }
 
@@ -329,35 +310,8 @@ function buildReportLimitations(response: AnalysisResponse): string[] {
   if (response.input_type === "text") {
     notes.push("Text submission: Vision and OCR do not apply.");
   }
-  if (response.input_type === "url") {
-    notes.push(
-      "URL submission: extracts public HTML article prose and inspects embedded raster images when present.",
-    );
-  }
   if (response.input_type === "video") {
     notes.push("Video checks sample up to 30 keyframes (1 fps, max 60 s).");
-  }
-  const verification = results.verification;
-  if (verification) {
-    if (verification.status === "unavailable") {
-      notes.push(
-        "External verification source(s) unavailable; numerical risk score was not penalized.",
-      );
-    } else {
-      const erroredSources = [
-        verification.knowledge_base?.status === "error" ? "Wikipedia" : null,
-        verification.news_coverage.status === "error"
-          ? "News cross-check"
-          : null,
-        verification.fact_check.status === "error" ? "Google Fact Check" : null,
-        verification.claimbuster.status === "error" ? "ClaimBuster" : null,
-      ].filter(Boolean);
-      if (erroredSources.length > 0) {
-        notes.push(
-          `External verification source error (${erroredSources.join(", ")}); numerical risk score was not penalized.`,
-        );
-      }
-    }
   }
   if (
     finalResult &&
@@ -458,7 +412,7 @@ export function AnalysisReportView({
         <div
           role="status"
           aria-live="polite"
-          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-100"
+          className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-100"
         >
           <AlertTriangle
             className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
@@ -595,9 +549,6 @@ export function AnalysisReportView({
                   label="Active fusion weights"
                 />
               )}
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {finalResult?.disclaimer ?? DEFAULT_AI_DISCLAIMER}
-              </p>
             </div>
 
             <div className="flex justify-center md:px-2">
@@ -851,7 +802,7 @@ export function AnalysisReportView({
                   </div>
                 )}
 
-                {results.nlp.bias ? (
+                {results.nlp.bias && (
                   <div className="space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-medium text-slate-700 dark:text-slate-300">
@@ -874,45 +825,29 @@ export function AnalysisReportView({
                         {
                           modality: "Left",
                           weight: results.nlp.bias.probabilities.left,
-                          tone: "sky",
+                          tone: "slate",
                         },
                         {
                           modality: "Center",
                           weight: results.nlp.bias.probabilities.center,
-                          tone: "emerald",
+                          tone: "slate",
                         },
                         {
                           modality: "Right",
                           weight: results.nlp.bias.probabilities.right,
-                          tone: "amber",
+                          tone: "slate",
                         },
                       ]}
                     />
                   </div>
-                ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Media bias framing:{" "}
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      Unavailable
-                    </span>{" "}
-                    (no media-bias model registered).
-                  </p>
                 )}
 
-                {results.nlp.sensationalism_score !== null ? (
+                {results.nlp.sensationalism_score !== null && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Sensationalism score:{" "}
                     <span className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
                       {formatScorePercent(results.nlp.sensationalism_score)}
                     </span>
-                  </p>
-                ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Loaded language / sensationalism:{" "}
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      Unavailable
-                    </span>{" "}
-                    (no loaded-language model registered).
                   </p>
                 )}
 
@@ -1126,7 +1061,7 @@ export function AnalysisReportView({
                         )!}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
+                        className="inline-flex items-center gap-1 font-medium text-slate-900 hover:underline dark:text-slate-100"
                       >
                         View ELA heatmap
                       </a>
@@ -1386,7 +1321,7 @@ export function AnalysisReportView({
                   </span>
                   <Link
                     to={`/map?analysisId=${encodeURIComponent(response.analysis_id)}`}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 hover:underline dark:text-slate-100"
                   >
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     View on geographical dashboard
@@ -1397,11 +1332,6 @@ export function AnalysisReportView({
           </CardContent>
         </Card>
       </div>
-
-      <VerificationEvidenceSection
-        urlExtraction={results.url_extraction}
-        verification={results.verification}
-      />
 
       <Card variant="subtle">
         <CardHeader>

@@ -25,7 +25,7 @@ export function ErrorAlert({
     <div
       role="alert"
       className={cn(
-        "flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/90 p-4 text-rose-950 dark:border-rose-500/30 dark:bg-rose-950/35 dark:text-rose-100 sm:flex-row sm:items-start sm:justify-between",
+        "flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50/90 p-4 text-rose-950 dark:border-rose-500/30 dark:bg-rose-950/35 dark:text-rose-100 sm:flex-row sm:items-start sm:justify-between",
         className,
       )}
     >
