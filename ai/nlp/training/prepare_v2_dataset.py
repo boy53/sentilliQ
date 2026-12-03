@@ -88,7 +88,13 @@ def ensure_liar_raw(liar_dir: Path) -> Path:
     import httpx
 
     liar_dir.mkdir(parents=True, exist_ok=True)
-    resp = httpx.get(LIAR_DATASET_URL, follow_redirects=True, timeout=30.0)
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        )
+    }
+    resp = httpx.get(LIAR_DATASET_URL, headers=headers, follow_redirects=True, timeout=30.0)
     resp.raise_for_status()
     with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
         for member in zf.namelist():
