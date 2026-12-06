@@ -7,7 +7,7 @@ export function DisclaimerBanner({ className }: { className?: string }) {
       role="note"
       aria-label="Disclaimer"
       className={cn(
-        "border-b border-slate-200 px-4 py-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400 lg:px-8",
+        "border-b border-border-subtle bg-elevated/40 px-4 py-2 text-xs text-ink-muted lg:px-8",
         className,
       )}
     >

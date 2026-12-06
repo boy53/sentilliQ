@@ -270,7 +270,7 @@ export function AnalysisResultsPage() {
                     navigate(`/results/${encodeURIComponent(e.target.value)}`);
                   }
                 }}
-                className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+                className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
               >
                 {pickerOptions.map(([id, label]) => (
                   <option key={id} value={id}>
@@ -340,19 +340,19 @@ export function AnalysisResultsPage() {
             <div className="flex flex-wrap justify-center gap-2">
               <Link
                 to="/analyze/text"
-                className="inline-flex h-8 items-center rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-medium text-white hover:bg-accent-hover dark:text-slate-950"
               >
                 Analyze text
               </Link>
               <Link
                 to="/analyze/image"
-                className="inline-flex h-8 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface px-3 text-xs font-medium text-ink hover:bg-elevated"
               >
                 Analyze image
               </Link>
               <Link
                 to="/history"
-                className="inline-flex h-8 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface px-3 text-xs font-medium text-ink hover:bg-elevated"
               >
                 Open history
               </Link>
@@ -370,7 +370,7 @@ export function AnalysisResultsPage() {
 
       {confirmingDelete && report && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
           role="presentation"
         >
           <div
@@ -378,7 +378,7 @@ export function AnalysisResultsPage() {
             aria-modal="true"
             aria-labelledby="confirm-report-delete-title"
             aria-describedby="confirm-report-delete-desc"
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-lg dark:border-slate-800 dark:bg-slate-900"
+            className="w-full max-w-md rounded-lg border border-border-subtle bg-surface p-5 shadow-lg"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle
@@ -388,16 +388,16 @@ export function AnalysisResultsPage() {
               <div className="min-w-0 space-y-2">
                 <h4
                   id="confirm-report-delete-title"
-                  className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                  className="text-sm font-semibold text-ink"
                 >
                   Delete analysis report?
                 </h4>
                 <p
                   id="confirm-report-delete-desc"
-                  className="text-xs leading-relaxed text-slate-600 dark:text-slate-400"
+                  className="text-xs leading-relaxed text-ink-secondary"
                 >
                   This will permanently remove report{" "}
-                  <span className="font-mono font-medium text-slate-800 dark:text-slate-200">
+                  <span className="font-mono font-medium text-ink">
                     {report.analysis_id}
                   </span>{" "}
                   ({report.input_type} ·{" "}

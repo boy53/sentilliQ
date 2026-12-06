@@ -88,8 +88,13 @@ def _register_nlp_entry(registry_path: Path, expected_sha: str) -> None:
     )
 
 
-def test_signed_url_archive_downloads_verifies_and_rejects_tampering(tmp_path: Path) -> None:
+def test_signed_url_archive_downloads_verifies_and_rejects_tampering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Signed HTTPS archive downloads, passes SHA-256 verification, and rejects tampering."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     serve_dir = tmp_path / "serve"
     src_model_dir = tmp_path / "src_artifact"
     weights = _write_fake_hf_artifact_dir(src_model_dir, b"deberta-v1-exact-weights-payload")

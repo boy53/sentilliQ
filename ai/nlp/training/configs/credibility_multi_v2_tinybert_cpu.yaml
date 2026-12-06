@@ -1,0 +1,47 @@
+# Fine-tune huawei-noah/TinyBERT_General_4L_312D (Apache-2.0) on multi-domain cleaned LIAR + public news corpus.
+# CPU-feasible profile: max_length=192, batch_size=32, 3 epochs.
+
+task: credibility
+model_id: tinybert-4l-credibility-v2
+version: "2.0.0"
+base_model: huawei-noah/TinyBERT_General_4L_312D
+
+dataset:
+  loader: generic
+  label_scheme: FAKENEWSNET_BINARY
+  train_path: datasets/raw/combined_v2/train.tsv
+  valid_path: datasets/raw/combined_v2/valid.tsv
+  test_path: datasets/raw/combined_v2/test.tsv
+  text_field: text
+  label_field: label
+  split_field: split
+  id_field: id
+  source_dataset: combined_v2
+
+labels:
+  - reliable
+  - fake
+
+label_polarity:
+  reliable: reliable
+  fake: fake
+
+max_length: 192
+batch_size: 32
+eval_batch_size: 64
+epochs: 3
+learning_rate: 3.0e-5
+weight_decay: 0.01
+warmup_ratio: 0.10
+grad_clip: 1.0
+label_smoothing: 0.05
+use_amp: false
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: cpu
+
+license: "Research-only combined corpus (LIAR + public news); Apache-2.0 base architecture (TinyBERT_General_4L_312D)"
+training_datasets:
+  - LIAR (Wang, ACL 2017)
+  - GonzaloA/fake_news (cleaned non-dateline articles)

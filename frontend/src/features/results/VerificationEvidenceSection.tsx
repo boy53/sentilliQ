@@ -135,10 +135,7 @@ export function VerificationEvidenceSection({
           <CardHeader>
             <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
-                <Globe
-                  className="h-4 w-4 text-teal-600 dark:text-teal-400"
-                  aria-hidden="true"
-                />
+                <Globe className="h-4 w-4 text-accent" aria-hidden="true" />
                 Fetched webpage article
               </CardTitle>
               <CardDescription>
@@ -148,18 +145,16 @@ export function VerificationEvidenceSection({
             <Badge variant="outline">{urlExtraction.content_type}</Badge>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
-            <dl className="grid gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-3 rounded-lg border border-border-subtle bg-elevated/35 p-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="min-w-0 sm:col-span-2">
-                <dt className="text-slate-500 dark:text-slate-400">
-                  Source URL
-                </dt>
-                <dd className="mt-0.5 truncate font-medium text-slate-900 dark:text-slate-100">
+                <dt className="text-ink-muted">Source URL</dt>
+                <dd className="mt-0.5 truncate font-medium text-ink">
                   {safeSubmittedUrl ? (
                     <a
                       href={safeSubmittedUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-sky-700 hover:underline dark:text-sky-400"
+                      className="inline-flex items-center gap-1 text-accent hover:text-accent-hover hover:underline"
                     >
                       <span className="truncate">
                         {urlExtraction.page_title || urlExtraction.final_url}
@@ -177,19 +172,15 @@ export function VerificationEvidenceSection({
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500 dark:text-slate-400">
-                  Extracted text
-                </dt>
-                <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                <dt className="text-ink-muted">Extracted text</dt>
+                <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                   {urlExtraction.extracted_text_chars.toLocaleString()} chars ·{" "}
                   {formatBytes(urlExtraction.content_length_bytes)}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500 dark:text-slate-400">
-                  Page images inspected
-                </dt>
-                <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                <dt className="text-ink-muted">Page images inspected</dt>
+                <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                   {urlExtraction.images_analyzed} analyzed (
                   {urlExtraction.images_found} found)
                 </dd>
@@ -205,7 +196,7 @@ export function VerificationEvidenceSection({
             <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
                 <ShieldCheck
-                  className="h-4 w-4 text-teal-600 dark:text-teal-400"
+                  className="h-4 w-4 text-accent"
                   aria-hidden="true"
                 />
                 Fact-check and news verification
@@ -240,20 +231,20 @@ export function VerificationEvidenceSection({
           <CardContent className="space-y-5 text-xs">
             {/* Grounded RAG Synthesis */}
             {verification.grounded_summary && (
-              <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-3.5 dark:border-teal-900/60 dark:bg-teal-950/30">
+              <div className="rounded-lg border border-accent/25 bg-elevated/60 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                  <p className="flex items-center gap-1.5 font-semibold text-ink">
                     <CheckCircle2
-                      className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400"
+                      className="h-3.5 w-3.5 text-accent"
                       aria-hidden="true"
                     />
                     Evidence-grounded synthesis
                   </p>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums text-ink-secondary">
                     {verification.evidence_confidence != null && (
                       <span>
                         Evidence confidence:{" "}
-                        <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                        <strong className="font-semibold text-ink">
                           {formatScorePercent(verification.evidence_confidence)}
                         </strong>
                       </span>
@@ -263,7 +254,7 @@ export function VerificationEvidenceSection({
                     )}
                   </div>
                 </div>
-                <p className="mt-1.5 leading-relaxed text-slate-700 dark:text-slate-300">
+                <p className="mt-1.5 leading-relaxed text-ink-secondary">
                   {verification.grounded_summary}
                 </p>
               </div>
@@ -273,10 +264,10 @@ export function VerificationEvidenceSection({
             {claims.length > 0 && (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-semibold text-slate-900 dark:text-slate-100">
+                  <h4 className="font-semibold text-ink">
                     Extracted claims ({claims.length})
                   </h4>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] text-ink-muted">
                     Scored for check-worthiness &amp; matched against passages
                   </span>
                 </div>
@@ -288,10 +279,10 @@ export function VerificationEvidenceSection({
                     return (
                       <li
                         key={`${claim.claim_text.slice(0, 32)}-${idx}`}
-                        className="rounded-lg border border-slate-200 p-3 dark:border-slate-800"
+                        className="rounded-lg border border-border-subtle p-3"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
-                          <p className="flex-1 font-medium text-slate-900 dark:text-slate-100">
+                          <p className="flex-1 font-medium text-ink">
                             &ldquo;{claim.claim_text}&rdquo;
                           </p>
                           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -302,11 +293,11 @@ export function VerificationEvidenceSection({
                             <Badge variant={cCfg.variant}>{cCfg.label}</Badge>
                           </div>
                         </div>
-                        <p className="mt-1.5 text-slate-600 dark:text-slate-400">
+                        <p className="mt-1.5 text-ink-secondary">
                           {claim.rationale}
                         </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="tabular-nums">
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                          <span className="font-mono tabular-nums">
                             {claim.supporting_count} supporting ·{" "}
                             {claim.contradicting_count} contradicting ·{" "}
                             {claim.related_count} related
@@ -332,10 +323,10 @@ export function VerificationEvidenceSection({
             {passages.length > 0 && (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-semibold text-slate-900 dark:text-slate-100">
+                  <h4 className="font-semibold text-ink">
                     Ranked evidence passages ({passages.length})
                   </h4>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] text-ink-muted">
                     Ordered by BM25 relevance &amp; entity match
                   </span>
                 </div>
@@ -347,7 +338,7 @@ export function VerificationEvidenceSection({
                     return (
                       <li
                         key={passage.id}
-                        className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60"
+                        className="rounded-lg border border-border-subtle bg-elevated/40 p-3"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1 space-y-1">
@@ -370,7 +361,7 @@ export function VerificationEvidenceSection({
                                 href={safeUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                                className="inline-flex items-center gap-1 font-semibold text-accent hover:text-accent-hover hover:underline"
                               >
                                 <span>{passage.title}</span>
                                 <ExternalLink
@@ -379,7 +370,7 @@ export function VerificationEvidenceSection({
                                 />
                               </a>
                             ) : (
-                              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                              <p className="font-semibold text-ink">
                                 {passage.title}
                               </p>
                             )}
@@ -394,15 +385,17 @@ export function VerificationEvidenceSection({
                             </Badge>
                           </div>
                         </div>
-                        <p className="mt-1.5 leading-relaxed text-slate-700 dark:text-slate-300">
+                        <p className="mt-1.5 leading-relaxed text-ink-secondary">
                           {passage.snippet}
                         </p>
-                        <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-ink-muted">
                           {passage.publisher && (
                             <span>Source: {passage.publisher}</span>
                           )}
                           {passage.published_at && (
-                            <span>{formatTimestamp(passage.published_at)}</span>
+                            <span className="font-mono tabular-nums">
+                              {formatTimestamp(passage.published_at)}
+                            </span>
                           )}
                         </div>
                       </li>
@@ -416,25 +409,25 @@ export function VerificationEvidenceSection({
                 or tucked cleanly into an expandable disclosure once passages are rendered */}
             <details
               open={passages.length === 0}
-              className="rounded-lg border border-slate-200 p-3 dark:border-slate-800"
+              className="rounded-lg border border-border-subtle p-3"
             >
-              <summary className="cursor-pointer select-none font-semibold text-slate-800 dark:text-slate-200">
+              <summary className="cursor-pointer select-none font-semibold text-ink">
                 Verification sources &amp; provider coverage
               </summary>
               <div className="mt-3 space-y-4">
                 {knowledge && (
-                  <div className="space-y-2 rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+                  <div className="space-y-2 rounded-lg border border-border-subtle p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                        <p className="flex items-center gap-1.5 font-semibold text-ink">
                           <BookOpen
-                            className="h-3.5 w-3.5 text-slate-400"
+                            className="h-3.5 w-3.5 text-ink-muted"
                             aria-hidden="true"
                           />
                           Wikipedia Reference Knowledge
                         </p>
                         {knowledge.status_reason && (
-                          <p className="text-slate-500 dark:text-slate-400">
+                          <p className="text-ink-muted">
                             {knowledge.status_reason}
                           </p>
                         )}
@@ -448,14 +441,14 @@ export function VerificationEvidenceSection({
                           return (
                             <li
                               key={`${art.url}-${idx}`}
-                              className="rounded-md border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60"
+                              className="rounded-md border border-border-subtle bg-elevated/40 p-2.5"
                             >
                               {safeUrl ? (
                                 <a
                                   href={safeUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
+                                  className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover hover:underline"
                                 >
                                   <span>{art.title}</span>
                                   <ExternalLink
@@ -464,11 +457,11 @@ export function VerificationEvidenceSection({
                                   />
                                 </a>
                               ) : (
-                                <span className="font-medium text-slate-900 dark:text-slate-100">
+                                <span className="font-medium text-ink">
                                   {art.title}
                                 </span>
                               )}
-                              <p className="mt-1 line-clamp-2 text-slate-600 dark:text-slate-400">
+                              <p className="mt-1 line-clamp-2 text-ink-secondary">
                                 {art.extract}
                               </p>
                             </li>
@@ -480,14 +473,14 @@ export function VerificationEvidenceSection({
                 )}
 
                 {/* Google Fact Check API */}
-                <div className="space-y-2 rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+                <div className="space-y-2 rounded-lg border border-border-subtle p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                      <p className="font-semibold text-ink">
                         Google Fact Check API
                       </p>
                       {verification.fact_check.status_reason && (
-                        <p className="text-slate-500 dark:text-slate-400">
+                        <p className="text-ink-muted">
                           {verification.fact_check.status_reason}
                         </p>
                       )}
@@ -504,10 +497,10 @@ export function VerificationEvidenceSection({
                         return (
                           <li
                             key={`${match.claim_text.slice(0, 32)}-${idx}`}
-                            className="rounded-md border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60"
+                            className="rounded-md border border-border-subtle bg-elevated/40 p-2.5"
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
-                              <p className="font-medium text-slate-900 dark:text-slate-100">
+                              <p className="font-medium text-ink">
                                 &ldquo;{match.claim_text}&rdquo;
                               </p>
                               {match.textual_rating && (
@@ -516,7 +509,7 @@ export function VerificationEvidenceSection({
                                 </Badge>
                               )}
                             </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
                               {match.publisher_name && (
                                 <span>Publisher: {match.publisher_name}</span>
                               )}
@@ -524,7 +517,7 @@ export function VerificationEvidenceSection({
                                 <span>Claimant: {match.claimant}</span>
                               )}
                               {match.review_date && (
-                                <span>
+                                <span className="font-mono tabular-nums">
                                   {formatTimestamp(match.review_date)}
                                 </span>
                               )}
@@ -533,7 +526,7 @@ export function VerificationEvidenceSection({
                                   href={safeUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
+                                  className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover hover:underline"
                                 >
                                   {match.title || "Read fact-check"}
                                   <ExternalLink
@@ -551,14 +544,14 @@ export function VerificationEvidenceSection({
                 </div>
 
                 {/* ClaimBuster */}
-                <div className="space-y-2 rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+                <div className="space-y-2 rounded-lg border border-border-subtle p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                      <p className="font-semibold text-ink">
                         ClaimBuster check-worthiness
                       </p>
                       {verification.claimbuster.status_reason && (
-                        <p className="text-slate-500 dark:text-slate-400">
+                        <p className="text-ink-muted">
                           {verification.claimbuster.status_reason}
                         </p>
                       )}
@@ -569,10 +562,10 @@ export function VerificationEvidenceSection({
                   </div>
 
                   {verification.claimbuster.max_score !== null && (
-                    <div className="flex flex-wrap gap-4 text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                    <div className="flex flex-wrap gap-4 font-mono text-[11px] tabular-nums text-ink-secondary">
                       <span>
                         Peak score:{" "}
-                        <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                        <strong className="font-semibold text-ink">
                           {formatScorePercent(
                             verification.claimbuster.max_score,
                           )}
@@ -581,7 +574,7 @@ export function VerificationEvidenceSection({
                       {verification.claimbuster.mean_score !== null && (
                         <span>
                           Mean score:{" "}
-                          <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                          <strong className="font-semibold text-ink">
                             {formatScorePercent(
                               verification.claimbuster.mean_score,
                             )}
@@ -596,9 +589,9 @@ export function VerificationEvidenceSection({
                       {verification.claimbuster.top_claims.map((claim, idx) => (
                         <li
                           key={`${claim.sentence.slice(0, 24)}-${idx}`}
-                          className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-slate-200/80 px-2.5 py-2 dark:border-slate-800"
+                          className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-border-subtle px-2.5 py-2"
                         >
-                          <span className="flex-1 text-slate-800 dark:text-slate-200">
+                          <span className="flex-1 text-ink-secondary">
                             {claim.sentence}
                           </span>
                           <Badge
@@ -614,12 +607,12 @@ export function VerificationEvidenceSection({
                 </div>
 
                 {/* News cross-check */}
-                <div className="space-y-2 rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+                <div className="space-y-2 rounded-lg border border-border-subtle p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                      <p className="flex items-center gap-1.5 font-semibold text-ink">
                         <Newspaper
-                          className="h-3.5 w-3.5 text-slate-400"
+                          className="h-3.5 w-3.5 text-ink-muted"
                           aria-hidden="true"
                         />
                         {formatNewsProviderName(
@@ -627,7 +620,7 @@ export function VerificationEvidenceSection({
                         )}
                       </p>
                       {verification.news_coverage.status_reason && (
-                        <p className="text-slate-500 dark:text-slate-400">
+                        <p className="text-ink-muted">
                           {verification.news_coverage.status_reason}
                           {verification.news_coverage.query
                             ? ` · Query: "${verification.news_coverage.query}"`
@@ -649,7 +642,7 @@ export function VerificationEvidenceSection({
                           return (
                             <li
                               key={`${article.url}-${idx}`}
-                              className="rounded-md border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/60"
+                              className="rounded-md border border-border-subtle bg-elevated/40 p-2.5"
                             >
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0 flex-1">
@@ -658,7 +651,7 @@ export function VerificationEvidenceSection({
                                       href={safeUrl}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
+                                      className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover hover:underline"
                                     >
                                       <span>{article.title}</span>
                                       <ExternalLink
@@ -667,12 +660,12 @@ export function VerificationEvidenceSection({
                                       />
                                     </a>
                                   ) : (
-                                    <span className="font-medium text-slate-900 dark:text-slate-100">
+                                    <span className="font-medium text-ink">
                                       {article.title}
                                     </span>
                                   )}
                                   {article.description && (
-                                    <p className="mt-1 line-clamp-2 text-slate-600 dark:text-slate-400">
+                                    <p className="mt-1 line-clamp-2 text-ink-secondary">
                                       {article.description}
                                     </p>
                                   )}
@@ -681,12 +674,12 @@ export function VerificationEvidenceSection({
                                   {stanceCfg.label}
                                 </Badge>
                               </div>
-                              <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                              <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-ink-muted">
                                 {article.source_name && (
                                   <span>Source: {article.source_name}</span>
                                 )}
                                 {article.published_at && (
-                                  <span>
+                                  <span className="font-mono tabular-nums">
                                     {formatTimestamp(article.published_at)}
                                   </span>
                                 )}

@@ -104,14 +104,12 @@ export function ErrorState({
         className="h-6 w-6 text-rose-600 dark:text-rose-400"
         aria-hidden="true"
       />
-      <h3 className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
-        {title}
-      </h3>
-      <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+      <h3 className="mt-3 text-sm font-semibold text-ink">{title}</h3>
+      <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-secondary">
         {details}
       </p>
       {(error?.code || error?.requestId) && (
-        <p className="mt-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+        <p className="mt-2 font-mono text-[11px] text-ink-muted">
           {error.code ? `Code: ${error.code}` : ""}
           {error.code && error.requestId ? " · " : ""}
           {error.requestId ? `Request ID: ${error.requestId}` : ""}
@@ -164,13 +162,11 @@ export function EmptyState({
         className,
       )}
     >
-      <div className="text-slate-400" aria-hidden="true">
+      <div className="text-ink-muted" aria-hidden="true">
         {icon ?? <Inbox className="h-5 w-5" aria-hidden="true" />}
       </div>
-      <h3 className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
-        {title}
-      </h3>
-      <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+      <h3 className="mt-3 text-sm font-semibold text-ink">{title}</h3>
+      <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-secondary">
         {description}
       </p>
       {action && <div className="mt-4">{action}</div>}

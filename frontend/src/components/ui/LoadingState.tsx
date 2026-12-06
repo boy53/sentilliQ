@@ -26,7 +26,7 @@ export function Spinner({
       className={cn("inline-flex items-center gap-2", className)}
     >
       <Loader2
-        className={cn("animate-spin text-slate-500", SPINNER_SIZES[size])}
+        className={cn("animate-spin text-accent", SPINNER_SIZES[size])}
         aria-hidden="true"
       />
       <span className="sr-only">{label}</span>
@@ -38,10 +38,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={cn(
-        "rounded-md bg-slate-200/80 dark:bg-slate-800/80",
-        className,
-      )}
+      className={cn("rounded-md bg-elevated", className)}
     />
   );
 }
@@ -87,13 +84,9 @@ export function LoadingState({
       )}
     >
       <Spinner size="lg" label={title} />
-      <p className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">
-        {title}
-      </p>
+      <p className="mt-3 text-sm font-medium text-ink">{title}</p>
       {description && (
-        <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
-          {description}
-        </p>
+        <p className="mt-1 max-w-md text-xs text-ink-muted">{description}</p>
       )}
     </Card>
   );

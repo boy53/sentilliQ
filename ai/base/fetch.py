@@ -360,6 +360,24 @@ def ensure_registered_models(
                 )
                 continue
 
+        if role == "verification_nli" and entry.base_model:
+            fetched_path = download_from_hf_repo(
+                entry,
+                target_dir,
+                entry.base_model,
+                hf_token=resolved_hf_token,
+            )
+            results.append(
+                ModelFetchResult(
+                    role=role,
+                    model_id=entry.model_id,
+                    status="downloaded",
+                    weights_path=fetched_path,
+                    sha256=sha256_file(fetched_path),
+                )
+            )
+            continue
+
         message = (
             f"Weights missing for '{role}' ({entry.model_id}) at '{target_dir}'. "
             "Configure NLP_MODEL_HF_REPO (+ HF_TOKEN for private repos) or NLP_MODEL_WEIGHTS_URL."

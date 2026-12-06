@@ -489,7 +489,7 @@ export function AnalysisReportView({
         <CardHeader>
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-ink-muted">
                 Overall assessment
               </span>
               <Badge variant="outline" className="capitalize">
@@ -500,7 +500,7 @@ export function AnalysisReportView({
               </Badge>
               {response.cached && <Badge variant="info">Cached</Badge>}
             </div>
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
+            <h3 className="font-display text-xl font-medium tracking-tight text-ink">
               {resolveOverallAssessment(finalResult, response.status)}
             </h3>
           </div>
@@ -508,12 +508,12 @@ export function AnalysisReportView({
         </CardHeader>
 
         <CardContent className="space-y-6">
-          <dl className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60 sm:grid-cols-2 lg:grid-cols-4">
+          <dl className="grid gap-3 rounded-lg border border-border-subtle bg-elevated/40 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <div className="min-w-0">
-              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <dt className="text-[11px] font-medium text-ink-muted">
                 Analysis ID
               </dt>
-              <dd className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-slate-900 dark:text-slate-100">
+              <dd className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-ink">
                 <span className="truncate" title={response.analysis_id}>
                   {response.analysis_id}
                 </span>
@@ -521,11 +521,11 @@ export function AnalysisReportView({
                   type="button"
                   onClick={handleCopyId}
                   aria-label="Copy analysis ID"
-                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-elevated hover:text-ink"
                 >
                   {copiedId ? (
                     <Check
-                      className="h-3 w-3 text-emerald-500"
+                      className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
                       aria-hidden="true"
                     />
                   ) : (
@@ -535,31 +535,31 @@ export function AnalysisReportView({
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <dt className="text-[11px] font-medium text-ink-muted">
                 Submission type
               </dt>
-              <dd className="mt-1 font-medium capitalize text-slate-900 dark:text-slate-100">
+              <dd className="mt-1 font-medium capitalize text-ink">
                 {response.input_type}
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <dt className="text-[11px] font-medium text-ink-muted">
                 Processing status
               </dt>
-              <dd className="mt-1 font-medium capitalize text-slate-900 dark:text-slate-100">
+              <dd className="mt-1 font-medium capitalize text-ink">
                 {response.status}
                 {response.cached ? " · cached" : ""}
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <dt className="text-[11px] font-medium text-ink-muted">
                 Analysis timestamp
               </dt>
-              <dd className="mt-1 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+              <dd className="mt-1 font-mono tabular-nums font-medium text-ink">
                 <time dateTime={timestampIso}>
                   {formatTimestamp(timestampIso)}
                 </time>{" "}
-                <span className="font-normal text-slate-500 dark:text-slate-400">
+                <span className="font-normal text-ink-muted">
                   · {formatLatency(response.processing_ms)}
                 </span>
               </dd>
@@ -567,16 +567,14 @@ export function AnalysisReportView({
           </dl>
 
           <div className="grid gap-6 md:grid-cols-[auto_1fr_auto] md:items-center">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-950/60">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Credibility score
-              </p>
-              <p className="mt-1 tabular-nums text-2xl font-semibold text-slate-900 dark:text-white">
+            <div className="rounded-lg border border-border-subtle bg-elevated/45 px-5 py-4">
+              <p className="text-xs text-ink-muted">Credibility score</p>
+              <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-ink">
                 {credibilityScore !== null
                   ? formatScorePercent(credibilityScore)
                   : "Unavailable"}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-[11px] text-ink-muted">
                 {credibilityScore !== null
                   ? "Based on combined risk"
                   : "No models scored"}
@@ -595,7 +593,7 @@ export function AnalysisReportView({
                   label="Active fusion weights"
                 />
               )}
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-ink-muted">
                 {finalResult?.disclaimer ?? DEFAULT_AI_DISCLAIMER}
               </p>
             </div>
@@ -609,14 +607,14 @@ export function AnalysisReportView({
           </div>
 
           {finalResult?.summary && (
-            <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+            <p className="text-sm leading-relaxed text-ink-secondary">
               {finalResult.summary}
             </p>
           )}
 
           {/* Model confidence values across modules */}
-          <div className="space-y-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+          <div className="space-y-2.5 border-t border-border-subtle pt-4">
+            <p className="text-xs font-medium text-ink-secondary">
               Model confidence values
             </p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -673,10 +671,10 @@ export function AnalysisReportView({
           {finalResult?.cross_modal &&
             (finalResult.cross_modal.similarity_score !== null ||
               finalResult.cross_modal.summary) && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="rounded-lg border border-border-subtle bg-elevated/45 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                    <span className="font-medium text-ink">
                       Cross-modal consistency
                     </span>
                     <Badge variant="outline">
@@ -686,7 +684,7 @@ export function AnalysisReportView({
                       )}
                     </Badge>
                   </div>
-                  <span className="tabular-nums text-slate-600 dark:text-slate-400">
+                  <span className="font-mono tabular-nums text-ink-secondary">
                     {finalResult.cross_modal.similarity_score !== null
                       ? `Alignment ${formatScorePercent(finalResult.cross_modal.similarity_score)}`
                       : formatModuleStatus(finalResult.cross_modal.status)}
@@ -696,7 +694,7 @@ export function AnalysisReportView({
                   </span>
                 </div>
                 {finalResult.cross_modal.summary && (
-                  <p className="mt-1 text-slate-600 dark:text-slate-400">
+                  <p className="mt-1 text-ink-secondary">
                     {finalResult.cross_modal.summary}
                   </p>
                 )}
@@ -704,11 +702,11 @@ export function AnalysisReportView({
             )}
 
           {finalResult && finalResult.contributions.length > 0 && (
-            <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <div className="space-y-2 border-t border-border-subtle pt-4">
+              <p className="text-xs font-medium text-ink-secondary">
                 Module contributions
               </p>
-              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+              <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
                 {finalResult.contributions.map((c) => (
                   <li
                     key={c.modality}
@@ -716,20 +714,18 @@ export function AnalysisReportView({
                   >
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-slate-900 dark:text-slate-100">
+                        <span className="font-medium text-ink">
                           {MODALITY_LABELS[c.modality]}
                         </span>
-                        <span className="text-slate-500 dark:text-slate-400">
+                        <span className="text-ink-muted">
                           {formatModuleStatus(c.module_status)}
                         </span>
                       </div>
                       {c.rationale && (
-                        <p className="text-slate-500 dark:text-slate-400">
-                          {c.rationale}
-                        </p>
+                        <p className="text-ink-muted">{c.rationale}</p>
                       )}
                     </div>
-                    <div className="tabular-nums font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                    <div className="tabular-nums font-mono text-[11px] text-ink-secondary">
                       {c.included_in_score
                         ? `Risk ${formatScorePercent(c.raw_risk_score)} · Weight ${formatScorePercent(c.normalized_weight, 0)}`
                         : "Excluded (0%)"}
@@ -763,7 +759,7 @@ export function AnalysisReportView({
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {!results.nlp ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 No NLP output was recorded for this analysis.
               </p>
             ) : (
@@ -775,7 +771,7 @@ export function AnalysisReportView({
                   />
                 )}
                 {results.nlp.status === "unavailable_model" && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                  <div className="rounded-lg border border-border-subtle bg-elevated/45 p-3 text-xs text-ink-secondary">
                     NLP model not loaded. No text classification.
                   </div>
                 )}
@@ -785,12 +781,10 @@ export function AnalysisReportView({
                   statusReason={results.nlp.status_reason}
                 />
 
-                <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+                <dl className="grid grid-cols-2 gap-3 rounded-lg border border-border-subtle p-3 text-xs">
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Classification
-                    </dt>
-                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Classification</dt>
+                    <dd className="mt-0.5 font-medium text-ink">
                       {results.nlp.verdict
                         ? NLP_VERDICT_LABELS[results.nlp.verdict]
                         : results.nlp.status === "unavailable_model"
@@ -799,30 +793,24 @@ export function AnalysisReportView({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Confidence
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Confidence</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                       {results.nlp.confidence !== null
                         ? formatScorePercent(results.nlp.confidence)
                         : formatModuleStatus(results.nlp.status)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Text risk score
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Text risk score</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                       {results.nlp.credibility
                         ? formatScorePercent(results.nlp.credibility.risk_score)
                         : "Unavailable"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Tokens analyzed
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Tokens analyzed</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                       {results.nlp.alphabetic_token_count}
                     </dd>
                   </div>
@@ -830,18 +818,18 @@ export function AnalysisReportView({
 
                 {Object.keys(results.nlp.label_probabilities).length > 0 && (
                   <div className="space-y-1 text-xs">
-                    <p className="font-medium text-slate-700 dark:text-slate-300">
+                    <p className="font-medium text-ink-secondary">
                       Label distribution
                       {results.nlp.predicted_label
                         ? ` (predicted: ${results.nlp.predicted_label})`
                         : ""}
                     </p>
-                    <div className="flex flex-wrap gap-2 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap gap-2 font-mono text-[11px] tabular-nums text-ink-muted">
                       {Object.entries(results.nlp.label_probabilities).map(
                         ([label, prob]) => (
                           <span
                             key={label}
-                            className="rounded border border-slate-200 px-2 py-0.5 dark:border-slate-800"
+                            className="rounded border border-border-subtle px-2 py-0.5"
                           >
                             {label}: {formatScorePercent(prob)}
                           </span>
@@ -854,13 +842,13 @@ export function AnalysisReportView({
                 {results.nlp.bias ? (
                   <div className="space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-medium text-slate-700 dark:text-slate-300">
+                      <p className="font-medium text-ink-secondary">
                         Media bias framing:{" "}
                         <span className="capitalize">
                           {results.nlp.bias.slant}
                         </span>
                       </p>
-                      <span className="tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-mono tabular-nums text-[11px] text-ink-muted">
                         Confidence{" "}
                         {formatScorePercent(results.nlp.bias.confidence)}
                         {results.nlp.bias.loaded_language_score !== null
@@ -890,9 +878,9 @@ export function AnalysisReportView({
                     />
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-ink-muted">
                     Media bias framing:{" "}
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                    <span className="font-medium text-ink-secondary">
                       Unavailable
                     </span>{" "}
                     (no media-bias model registered).
@@ -900,16 +888,16 @@ export function AnalysisReportView({
                 )}
 
                 {results.nlp.sensationalism_score !== null ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-ink-muted">
                     Sensationalism score:{" "}
-                    <span className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                    <span className="font-mono tabular-nums font-medium text-ink">
                       {formatScorePercent(results.nlp.sensationalism_score)}
                     </span>
                   </p>
                 ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-ink-muted">
                     Loaded language / sensationalism:{" "}
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                    <span className="font-medium text-ink-secondary">
                       Unavailable
                     </span>{" "}
                     (no loaded-language model registered).
@@ -919,10 +907,10 @@ export function AnalysisReportView({
                 {results.nlp.evidence_spans.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <p className="text-xs font-medium text-ink-secondary">
                         Highlighted phrases
                       </p>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="text-[11px] text-ink-muted">
                         Produced by {nlpCheckLabel}
                       </span>
                     </div>
@@ -932,12 +920,12 @@ export function AnalysisReportView({
                         .map((span, idx) => (
                           <li
                             key={`${span.text}-${idx}`}
-                            className="rounded border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-800"
+                            className="rounded border border-border-subtle px-2.5 py-1.5 text-xs"
                           >
-                            <span className="text-slate-800 dark:text-slate-200">
+                            <span className="text-ink">
                               &ldquo;{span.text}&rdquo;
                             </span>{" "}
-                            <span className="text-slate-500 dark:text-slate-400">
+                            <span className="text-ink-muted">
                               ({span.signal_type.replace(/_/g, " ")} ·{" "}
                               {formatScorePercent(span.impact_score)} · Source:{" "}
                               {formatEvidenceStreamLabel(span.source)} · Model:{" "}
@@ -952,10 +940,10 @@ export function AnalysisReportView({
                 {results.nlp.entities.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <p className="text-xs font-medium text-ink-secondary">
                         Named entities
                       </p>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="text-[11px] text-ink-muted">
                         Check: {nlpNerLabel}
                       </span>
                     </div>
@@ -998,7 +986,7 @@ export function AnalysisReportView({
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {!results.vision ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 {isTextOnly
                   ? "Not run for text-only submissions."
                   : "No vision output was recorded."}
@@ -1012,7 +1000,7 @@ export function AnalysisReportView({
                   />
                 )}
                 {results.vision.status === "unavailable_model" && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                  <div className="rounded-lg border border-border-subtle bg-elevated/45 p-3 text-xs text-ink-secondary">
                     Vision model not loaded. No image scores.
                   </div>
                 )}
@@ -1022,49 +1010,39 @@ export function AnalysisReportView({
                   statusReason={results.vision.status_reason}
                 />
 
-                <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+                <dl className="grid grid-cols-2 gap-3 rounded-lg border border-border-subtle p-3 text-xs">
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Classification
-                    </dt>
-                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Classification</dt>
+                    <dd className="mt-0.5 font-medium text-ink">
                       {resolveVisionClassificationLabel(results.vision)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Confidence
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Confidence</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                       {results.vision.confidence !== null
                         ? formatScorePercent(results.vision.confidence)
                         : formatModuleStatus(results.vision.status)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Visual risk score
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Visual risk score</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                       {results.vision.visual_risk_score !== null
                         ? formatScorePercent(results.vision.visual_risk_score)
                         : "Unavailable"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Frames sampled
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <dt className="text-ink-muted">Frames sampled</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums font-medium text-ink">
                       {results.vision.sampled_frame_count}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Manipulation score
-                    </dt>
-                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
-                      <span className="tabular-nums">
+                    <dt className="text-ink-muted">Manipulation score</dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      <span className="font-mono tabular-nums">
                         {results.vision.manipulation?.manipulation_score !==
                           null &&
                         results.vision.manipulation?.manipulation_score !==
@@ -1074,7 +1052,7 @@ export function AnalysisReportView({
                             )
                           : "Unavailable"}
                       </span>
-                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                      <span className="mt-0.5 block text-[11px] font-normal text-ink-muted">
                         Check:{" "}
                         {visionSources?.manipulationSource ??
                           "Manipulation classifier"}
@@ -1082,11 +1060,9 @@ export function AnalysisReportView({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">
-                      Deepfake score
-                    </dt>
-                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
-                      <span className="tabular-nums">
+                    <dt className="text-ink-muted">Deepfake score</dt>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      <span className="font-mono tabular-nums">
                         {results.vision.deepfake?.deepfake_score !== null &&
                         results.vision.deepfake?.deepfake_score !== undefined
                           ? formatScorePercent(
@@ -1098,7 +1074,7 @@ export function AnalysisReportView({
                             ? "No faces detected"
                             : "Unavailable"}
                       </span>
-                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                      <span className="mt-0.5 block text-[11px] font-normal text-ink-muted">
                         Check:{" "}
                         {visionSources?.deepfakeSource ??
                           "Face detector + deepfake model"}
@@ -1108,10 +1084,10 @@ export function AnalysisReportView({
                 </dl>
 
                 {results.vision.ela && (
-                  <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="space-y-1 text-xs text-ink-muted">
                     <p>
                       ELA anomaly score:{" "}
-                      <span className="tabular-nums font-medium text-slate-800 dark:text-slate-200">
+                      <span className="font-mono tabular-nums font-medium text-ink">
                         {formatScorePercent(results.vision.ela.anomaly_score)}
                       </span>
                       {results.vision.ela.summary
@@ -1126,7 +1102,7 @@ export function AnalysisReportView({
                         )!}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-sky-700 hover:underline dark:text-sky-400"
+                        className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover hover:underline"
                       >
                         View ELA heatmap
                       </a>
@@ -1135,7 +1111,7 @@ export function AnalysisReportView({
                 )}
 
                 {results.vision.exif && (
-                  <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="space-y-1 text-xs text-ink-muted">
                     <div>
                       EXIF metadata:{" "}
                       {results.vision.exif.exif_present
@@ -1170,16 +1146,16 @@ export function AnalysisReportView({
                   results.vision.deepfake.flagged_frames.length > 0 && (
                     <div className="space-y-1 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-medium text-slate-700 dark:text-slate-300">
+                        <p className="font-medium text-ink-secondary">
                           Flagged frames
                         </p>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="text-[11px] text-ink-muted">
                           Check:{" "}
                           {visionSources?.deepfakeSource ??
                             "Face detector + deepfake model"}
                         </span>
                       </div>
-                      <ul className="space-y-1 text-slate-500 dark:text-slate-400">
+                      <ul className="space-y-1 font-mono text-ink-muted">
                         {results.vision.deepfake.flagged_frames.map((frame) => (
                           <li key={frame.frame_index} className="tabular-nums">
                             Frame {frame.frame_index} (
@@ -1217,7 +1193,7 @@ export function AnalysisReportView({
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {!results.ocr ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 {isTextOnly
                   ? "Not run for text-only submissions."
                   : "No OCR output was recorded."}
@@ -1236,23 +1212,23 @@ export function AnalysisReportView({
                   statusReason={results.ocr.status_reason}
                 />
 
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="rounded-lg border border-border-subtle bg-elevated/45 p-3">
                   {results.ocr.status === "unavailable_model" ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-ink-muted">
                       OCR not available. No text extracted.
                     </p>
                   ) : results.ocr.cleaned_text.trim() ? (
-                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-800 dark:text-slate-200">
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink">
                       {results.ocr.cleaned_text}
                     </p>
                   ) : (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-ink-muted">
                       No readable text extracted.
                     </p>
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-4 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap gap-4 font-mono text-[11px] tabular-nums text-ink-muted">
                   <span>Engine: {ocrCheckLabel}</span>
                   <span>{results.ocr.alphabetic_token_count} words</span>
                   <span>{results.ocr.frames_sampled} frames sampled</span>
@@ -1300,7 +1276,7 @@ export function AnalysisReportView({
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {!results.geolocation ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 No geolocation data recorded.
               </p>
             ) : (
@@ -1312,7 +1288,7 @@ export function AnalysisReportView({
                   />
                 )}
                 {results.geolocation.status === "unavailable_model" && (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                  <div className="rounded-lg border border-border-subtle bg-elevated/45 p-3 text-xs text-ink-secondary">
                     Geolocation model unavailable.
                   </div>
                 )}
@@ -1334,21 +1310,21 @@ export function AnalysisReportView({
 
                 {results.geolocation.locations.length === 0 &&
                 results.geolocation.unresolved_mentions.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-ink-muted">
                     No geographical places detected.
                   </p>
                 ) : (
-                  <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                  <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
                     {results.geolocation.locations.map((loc, idx) => (
                       <li
                         key={`${loc.resolved_name}-${idx}`}
                         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
                       >
                         <div>
-                          <p className="font-medium text-slate-900 dark:text-slate-100">
+                          <p className="font-medium text-ink">
                             {loc.resolved_name}
                           </p>
-                          <p className="text-slate-500 dark:text-slate-400">
+                          <p className="text-ink-muted">
                             Mention: {loc.surface_form} ·{" "}
                             {locationProvenanceLabel(loc.provenance)} ·{" "}
                             {loc.entity_type} · Check:{" "}
@@ -1356,7 +1332,7 @@ export function AnalysisReportView({
                             {formatScorePercent(loc.confidence)}
                           </p>
                         </div>
-                        <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
                           {loc.latitude.toFixed(3)}, {loc.longitude.toFixed(3)}
                         </span>
                       </li>
@@ -1364,7 +1340,7 @@ export function AnalysisReportView({
                     {results.geolocation.unresolved_mentions.map((u, idx) => (
                       <li
                         key={`${u.surface_form}-unresolved-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-500 dark:text-slate-400"
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-ink-muted"
                       >
                         <span>
                           {u.surface_form} (unresolved · {u.reason} · Check:{" "}
@@ -1378,7 +1354,7 @@ export function AnalysisReportView({
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  <span className="font-mono text-[11px] tabular-nums text-ink-muted">
                     Module confidence:{" "}
                     {results.geolocation.confidence !== null
                       ? formatScorePercent(results.geolocation.confidence)
@@ -1386,7 +1362,7 @@ export function AnalysisReportView({
                   </span>
                   <Link
                     to={`/map?analysisId=${encodeURIComponent(response.analysis_id)}`}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
                   >
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     View on geographical dashboard
@@ -1410,15 +1386,13 @@ export function AnalysisReportView({
             <CardDescription>Scope and missing modules.</CardDescription>
           </div>
         </CardHeader>
-        <CardContent className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        <CardContent className="space-y-3 text-xs leading-relaxed text-ink-secondary">
           <p>{finalResult?.disclaimer ?? DEFAULT_AI_DISCLAIMER}</p>
 
           {finalResult && (
             <div className="flex flex-wrap gap-4">
               <span>
-                <strong className="font-medium text-slate-800 dark:text-slate-200">
-                  Evaluated:
-                </strong>{" "}
+                <strong className="font-medium text-ink">Evaluated:</strong>{" "}
                 {finalResult.evaluated_modalities.length > 0
                   ? finalResult.evaluated_modalities
                       .map((m) => MODALITY_LABELS[m])
@@ -1426,7 +1400,7 @@ export function AnalysisReportView({
                   : "None"}
               </span>
               <span>
-                <strong className="font-medium text-slate-800 dark:text-slate-200">
+                <strong className="font-medium text-ink">
                   Unavailable / excluded:
                 </strong>{" "}
                 {finalResult.unavailable_modalities.length > 0
@@ -1440,9 +1414,7 @@ export function AnalysisReportView({
 
           {reportLimitations.length > 0 && (
             <div className="space-y-1">
-              <p className="font-medium text-slate-700 dark:text-slate-300">
-                Limitations
-              </p>
+              <p className="font-medium text-ink">Limitations</p>
               <ul className="list-disc space-y-1 pl-4">
                 {reportLimitations.map((item) => (
                   <li key={item}>{item}</li>
@@ -1453,14 +1425,12 @@ export function AnalysisReportView({
 
           {finalResult && finalResult.key_findings.length > 0 && (
             <div className="space-y-1.5">
-              <p className="font-medium text-slate-700 dark:text-slate-300">
-                Key findings
-              </p>
+              <p className="font-medium text-ink">Key findings</p>
               <ul className="space-y-1.5">
                 {finalResult.key_findings.map((finding) => (
                   <li
                     key={finding}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-border-subtle px-2.5 py-1.5"
                   >
                     <span>{finding}</span>
                     <Badge variant="outline">
@@ -1474,9 +1444,7 @@ export function AnalysisReportView({
 
           {moduleWarnings.length > 0 && (
             <div className="space-y-1">
-              <p className="font-medium text-slate-700 dark:text-slate-300">
-                Warnings
-              </p>
+              <p className="font-medium text-ink">Warnings</p>
               <ul className="list-disc space-y-1 pl-4">
                 {moduleWarnings.map((warning) => (
                   <li key={warning}>{warning}</li>

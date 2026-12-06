@@ -10,14 +10,11 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const CARD_VARIANTS: Record<CardVariant, string> = {
-  default:
-    "border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900",
-  elevated:
-    "border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900",
-  subtle:
-    "border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/50",
+  default: "border border-border-subtle bg-surface",
+  elevated: "border border-border-subtle bg-surface shadow-sm",
+  subtle: "border border-border-subtle bg-elevated/60",
   interactive:
-    "border border-slate-200 bg-white transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700",
+    "border border-border-subtle bg-surface transition-colors hover:border-ink-muted/60",
 };
 
 const CARD_PADDINGS: Record<CardPadding, string> = {
@@ -36,7 +33,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl",
+        "rounded-lg",
         CARD_VARIANTS[variant],
         CARD_PADDINGS[padding],
         className,
@@ -63,11 +60,8 @@ export function CardTitle({
   ...props
 }: HTMLAttributes<HTMLHeadingElement>) {
   return (
-    <h3
-      className={cn(
-        "text-sm font-semibold text-slate-900 dark:text-slate-100",
-        className,
-      )}
+    <h2
+      className={cn("text-sm font-semibold text-ink", className)}
       {...props}
     />
   );
@@ -79,10 +73,7 @@ export function CardDescription({
 }: HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={cn(
-        "mt-1 text-sm text-slate-500 dark:text-slate-400",
-        className,
-      )}
+      className={cn("mt-1 text-xs leading-relaxed text-ink-muted", className)}
       {...props}
     />
   );
@@ -102,7 +93,7 @@ export function CardFooter({
   return (
     <div
       className={cn(
-        "mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-slate-800",
+        "mt-4 flex items-center justify-between gap-3 border-t border-border-subtle pt-3",
         className,
       )}
       {...props}

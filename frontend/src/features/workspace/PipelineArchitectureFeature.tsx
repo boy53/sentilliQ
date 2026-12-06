@@ -24,31 +24,24 @@ const PIPELINES = [
 ] as const;
 
 const DEFAULT_WEIGHTS: ModalityWeightSegment[] = [
-  { modality: "NLP", weight: 0.5, active: true, tone: "teal" },
+  { modality: "NLP", weight: 0.5, active: true, tone: "cobalt" },
   { modality: "Vision", weight: 0.35, active: true, tone: "sky" },
-  { modality: "OCR", weight: 0.15, active: true, tone: "amber" },
+  { modality: "OCR", weight: 0.15, active: true, tone: "stone" },
 ];
 
 export function PipelineArchitectureFeature() {
   return (
     <section aria-labelledby="pipelines-heading" className="space-y-4">
-      <h3
-        id="pipelines-heading"
-        className="text-sm font-semibold text-slate-900 dark:text-slate-100"
-      >
+      <h3 id="pipelines-heading" className="text-sm font-semibold text-ink">
         Pipelines
       </h3>
 
       <Card padding="none">
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+        <ul className="divide-y divide-border-subtle">
           {PIPELINES.map((pipeline) => (
             <li key={pipeline.name} className="space-y-0.5 px-5 py-4">
-              <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                {pipeline.name}
-              </p>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                {pipeline.steps}
-              </p>
+              <p className="text-sm font-medium text-ink">{pipeline.name}</p>
+              <p className="text-sm text-ink-muted">{pipeline.steps}</p>
             </li>
           ))}
         </ul>

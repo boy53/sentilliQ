@@ -1,16 +1,17 @@
 schema_version: '1.0'
 models:
   nlp_credibility:
-    model_id: deberta-v3-base-liar-binary
-    version: 1.0.0
+    model_id: tinybert-4l-credibility-v2
+    version: 2.0.0
     task: credibility
     runtime: pytorch
-    path: nlp/deberta-v3-base-liar-binary
-    weights_sha256: 2a052baf12cd1a1db80b20cfd4b34bba38a1069544fa3a64c6ecc69d5875e11b
-    base_model: microsoft/deberta-v3-base
+    path: nlp/tinybert-4l-credibility-v2
+    weights_sha256: aad4d46ad8734afccf424dfe1004cdcfc702ddfe825bf14c397454f086c94d0e
+    base_model: huawei-noah/TinyBERT_General_4L_312D
     is_baseline: false
     calibrated: true
-    license: Research-only training corpus (LIAR); MIT base architecture (DeBERTa-v3-base)
+    license: Research-only combined corpus (LIAR + public news); Apache-2.0 base architecture
+      (TinyBERT_General_4L_312D)
   vision_face_detector:
     model_id: yunet-face-detector
     version: 2023mar
@@ -44,3 +45,14 @@ models:
     is_baseline: true
     calibrated: true
     license: Apache-2.0 (per Hugging Face model card)
+  verification_nli:
+    model_id: nli-deberta-v3-xsmall
+    version: 1.0.0
+    task: nli_stance
+    runtime: pytorch
+    path: nlp/nli-stance-verifier
+    weights_sha256: c03016e3d597038129c8ddab9e922d6517e892572699fb5210d5c0c01126b9fc
+    base_model: cross-encoder/nli-deberta-v3-xsmall
+    is_baseline: false
+    calibrated: false
+    license: MIT / Apache-2.0 (cross-encoder/nli-deberta-v3-xsmall)

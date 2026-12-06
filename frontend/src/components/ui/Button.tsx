@@ -17,22 +17,22 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-slate-900 text-white shadow-sm hover:bg-slate-800 active:bg-slate-950 disabled:bg-slate-900/50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white dark:active:bg-slate-200 dark:disabled:bg-slate-100/50",
+    "bg-accent text-white hover:bg-accent-hover active:translate-y-[0.5px] disabled:bg-accent/50 dark:text-slate-950",
   secondary:
-    "bg-slate-200 text-slate-900 hover:bg-slate-300/80 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700/80",
+    "bg-elevated text-ink hover:bg-border-subtle/70 active:translate-y-[0.5px]",
   outline:
-    "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
+    "border border-border-subtle bg-surface text-ink hover:bg-elevated active:translate-y-[0.5px]",
   ghost:
-    "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white",
+    "text-ink-secondary hover:bg-elevated hover:text-ink active:translate-y-[0.5px]",
   danger:
-    "bg-rose-600 text-white shadow-sm hover:bg-rose-500 active:bg-rose-700 disabled:bg-rose-600/50",
+    "bg-rose-700 text-white hover:bg-rose-600 active:bg-rose-800 disabled:bg-rose-700/50 dark:bg-rose-600 dark:hover:bg-rose-500",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 rounded-md px-3 text-xs gap-1.5",
-  md: "h-9 rounded-lg px-4 text-sm gap-2",
-  lg: "h-11 rounded-lg px-5 text-sm gap-2",
-  icon: "h-9 w-9 rounded-lg p-0",
+  sm: "min-h-[44px] sm:min-h-0 sm:h-8 rounded-md px-3 text-xs gap-1.5",
+  md: "min-h-[44px] sm:min-h-0 sm:h-9 rounded-md px-4 text-sm gap-2",
+  lg: "h-11 rounded-md px-5 text-sm gap-2",
+  icon: "h-11 w-11 sm:h-9 sm:w-9 rounded-md p-0",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -61,7 +61,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={isLoading ? "true" : undefined}
         className={cn(
           "inline-flex items-center justify-center font-medium transition-colors duration-150",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-slate-400 dark:focus-visible:ring-offset-slate-950",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
           "disabled:cursor-not-allowed disabled:opacity-60",
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],

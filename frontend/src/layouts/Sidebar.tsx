@@ -23,14 +23,14 @@ function SidebarNavContent({
     <div className="flex h-full flex-col">
       <div
         className={cn(
-          "flex items-center gap-3 border-b border-slate-200 px-4 py-4 dark:border-slate-800",
+          "flex items-center gap-3 border-b border-border-subtle px-4 py-4",
           collapsed && "justify-center px-2",
         )}
       >
         <BrandMark size={28} />
         {!collapsed && (
           <div className="min-w-0">
-            <h1 className="text-sm font-semibold leading-tight text-slate-900 dark:text-white">
+            <h1 className="font-display text-base font-semibold leading-tight text-ink">
               sentilliQ
             </h1>
           </div>
@@ -50,12 +50,12 @@ function SidebarNavContent({
             title={collapsed ? label : undefined}
             className={({ isActive }) =>
               cn(
-                "group flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:focus-visible:ring-slate-400",
+                "group flex items-center gap-3 rounded-r-md border-l-2 px-2.5 py-2 text-sm font-medium transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 collapsed && "justify-center px-2",
                 isActive
-                  ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white",
+                  ? "border-accent bg-elevated/80 text-ink"
+                  : "border-transparent text-ink-secondary hover:bg-elevated/50 hover:text-ink",
               )
             }
           >
@@ -92,19 +92,19 @@ export function Sidebar({
       <aside
         aria-label="Workspace sidebar"
         className={cn(
-          "hidden shrink-0 flex-col border-r border-slate-200 bg-slate-50 transition-[width] duration-200 dark:border-slate-800 dark:bg-slate-950 lg:flex",
+          "hidden shrink-0 flex-col border-r border-border-subtle bg-surface transition-[width] duration-200 lg:flex",
           collapsed ? "w-[4.5rem]" : "w-64",
         )}
       >
         <SidebarNavContent collapsed={collapsed} />
-        <div className="border-t border-slate-200 p-2 dark:border-slate-800">
+        <div className="border-t border-border-subtle p-2">
           <button
             type="button"
             onClick={onToggleCollapse}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed}
             className={cn(
-              "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100",
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-elevated hover:text-ink",
               collapsed && "justify-center px-2",
             )}
           >
@@ -125,19 +125,19 @@ export function Sidebar({
           <div
             aria-hidden="true"
             onClick={onCloseMobile}
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-ink/50"
           />
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="relative z-50 flex h-full w-64 max-w-[85vw] flex-col border-r border-slate-200 bg-slate-50 shadow-lg dark:border-slate-800 dark:bg-slate-950"
+            className="relative z-50 flex h-full w-64 max-w-[85vw] flex-col border-r border-border-subtle bg-surface shadow-lg"
           >
             <button
               type="button"
               onClick={onCloseMobile}
               aria-label="Close navigation menu"
-              className="absolute right-3 top-3.5 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              className="absolute right-3 top-3.5 inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-muted hover:bg-elevated hover:text-ink sm:h-8 sm:w-8"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

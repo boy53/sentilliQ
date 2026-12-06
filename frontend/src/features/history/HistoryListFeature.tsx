@@ -187,7 +187,7 @@ export function HistoryListFeature() {
         <label className="relative min-w-[200px] flex-1">
           <span className="sr-only">Search analyses</span>
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
             aria-hidden="true"
           />
           <input
@@ -199,7 +199,7 @@ export function HistoryListFeature() {
               setSearch(e.target.value);
             }}
             placeholder="Search"
-            className="h-9 w-full rounded-md border border-slate-200 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+            className="h-9 w-full rounded-md border border-border-subtle bg-surface pl-8 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
           />
         </label>
 
@@ -210,7 +210,7 @@ export function HistoryListFeature() {
             setPage(1);
             setInputType(e.target.value as InputType | "");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="">All types</option>
           <option value="text">Text</option>
@@ -228,7 +228,7 @@ export function HistoryListFeature() {
             setPage(1);
             setStatusFilter(e.target.value as AnalysisStatus | "");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="">All statuses</option>
           <option value="completed">Completed</option>
@@ -245,7 +245,7 @@ export function HistoryListFeature() {
             setPage(1);
             setRiskTier(e.target.value as RiskTier | "");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="">All risk levels</option>
           <option value="low">Low</option>
@@ -261,7 +261,7 @@ export function HistoryListFeature() {
             setPage(1);
             setPageSize(Number(e.target.value));
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-700 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="12">12 / page</option>
           <option value="24">24 / page</option>
@@ -340,7 +340,7 @@ export function HistoryListFeature() {
 
       {!loading && !error && history && history.items.length > 0 && (
         <div className="space-y-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="font-mono text-xs tabular-nums text-ink-muted">
             Showing {rangeStart}–{rangeEnd} of {history.total}{" "}
             {history.total === 1 ? "analysis" : "analyses"}
           </p>
@@ -371,18 +371,16 @@ export function HistoryListFeature() {
 
                   <Link
                     to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                    className="mt-3 line-clamp-2 block text-sm font-medium text-slate-900 hover:text-sky-700 dark:text-slate-100 dark:hover:text-sky-400"
+                    className="mt-3 line-clamp-2 block text-sm font-medium text-ink hover:text-accent"
                   >
                     {item.title_or_snippet || "Untitled"}
                   </Link>
 
-                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                  <p className="mt-2 text-xs text-ink-secondary">
                     Assessment:{" "}
-                    <span className="font-medium text-slate-900 dark:text-slate-100">
-                      {assessment}
-                    </span>{" "}
-                    · Credibility{" "}
-                    <span className="tabular-nums font-medium">
+                    <span className="font-medium text-ink">{assessment}</span> ·
+                    Credibility{" "}
+                    <span className="font-mono tabular-nums font-medium text-ink">
                       {credibilityScore !== null
                         ? formatScorePercent(credibilityScore)
                         : "Unavailable"}
@@ -396,8 +394,8 @@ export function HistoryListFeature() {
                     className="mt-3"
                   />
 
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                    <span className="tabular-nums">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-[11px] text-ink-muted">
+                    <span className="font-mono tabular-nums">
                       Confidence {formatScorePercent(item.confidence)} ·{" "}
                       {item.location_count} places ·{" "}
                       <time dateTime={item.created_at}>
@@ -409,7 +407,7 @@ export function HistoryListFeature() {
                       {item.location_count > 0 && (
                         <Link
                           to={`/map?analysisId=${encodeURIComponent(item.analysis_id)}`}
-                          className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-sky-700 dark:text-slate-300 dark:hover:text-sky-400"
+                          className="inline-flex items-center gap-1 font-medium text-ink-secondary hover:text-accent"
                         >
                           <MapPin className="h-3 w-3" aria-hidden="true" />
                           Map
@@ -417,7 +415,7 @@ export function HistoryListFeature() {
                       )}
                       <Link
                         to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                        className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                        className="font-medium text-accent hover:text-accent-hover hover:underline"
                       >
                         View report
                       </Link>
@@ -441,7 +439,7 @@ export function HistoryListFeature() {
           </div>
 
           {history.total_pages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4 text-xs text-ink-muted">
               <span>
                 Page {history.page} of {history.total_pages}
               </span>
@@ -482,7 +480,7 @@ export function HistoryListFeature() {
 
       {pendingDeleteItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
           role="presentation"
         >
           <div
@@ -490,7 +488,7 @@ export function HistoryListFeature() {
             aria-modal="true"
             aria-labelledby="confirm-delete-dialog-title"
             aria-describedby="confirm-delete-dialog-desc"
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-lg dark:border-slate-800 dark:bg-slate-900"
+            className="w-full max-w-md rounded-lg border border-border-subtle bg-surface p-5 shadow-lg"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle
@@ -500,17 +498,17 @@ export function HistoryListFeature() {
               <div className="min-w-0 space-y-2">
                 <h4
                   id="confirm-delete-dialog-title"
-                  className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                  className="text-sm font-semibold text-ink"
                 >
                   Delete analysis record?
                 </h4>
                 <p
                   id="confirm-delete-dialog-desc"
-                  className="text-xs leading-relaxed text-slate-600 dark:text-slate-400"
+                  className="text-xs leading-relaxed text-ink-secondary"
                 >
                   This permanently deletes the report and extracted locations
                   for{" "}
-                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                  <span className="font-medium text-ink">
                     {pendingDeleteItem.title_or_snippet ||
                       pendingDeleteItem.analysis_id}
                   </span>{" "}

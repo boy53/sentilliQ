@@ -20,19 +20,19 @@ export function Header({
   const routeMeta = getRouteMetadata(location.pathname);
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-950 lg:px-8">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border-subtle bg-surface/95 px-4 py-3 backdrop-blur-sm lg:px-8">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
           aria-expanded={mobileMenuOpen}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white lg:hidden"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-ink-secondary transition-colors hover:bg-elevated hover:text-ink sm:h-9 sm:w-9 lg:hidden"
         >
           <Menu className="h-4 w-4" aria-hidden="true" />
         </button>
 
-        <span className="truncate text-sm font-medium text-slate-900 dark:text-white">
+        <span className="truncate text-sm font-medium text-ink">
           {routeMeta.title}
         </span>
       </div>

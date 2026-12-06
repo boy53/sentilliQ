@@ -19,6 +19,7 @@ import httpx
 
 from app.core.logging import get_logger
 from app.services.rag_retrieval import (
+    NLIStancePredictorProtocol,
     RawCandidatePassage,
     build_search_queries,
     chunk_extract_passages,
@@ -149,6 +150,7 @@ class EvidenceVerificationService:
         cache_ttl_seconds: int = 600,
         cache_max_entries: int = 256,
         client_factory: Callable[[], httpx.Client] | None = None,
+        nli_classifier: NLIStancePredictorProtocol | None = None,
     ) -> None:
         self._timeout_seconds = max(1.0, float(timeout_seconds))
         self._enable_google_fact_check = bool(enable_google_fact_check)
@@ -162,6 +164,7 @@ class EvidenceVerificationService:
         self._cache_ttl_seconds = max(0, int(cache_ttl_seconds))
         self._cache_max_entries = max(0, int(cache_max_entries))
         self._client_factory = client_factory
+        self._nli_classifier = nli_classifier
         self._cache_lock = Lock()
         self._cache: OrderedDict[str, tuple[float, EvidenceVerificationResult]] = OrderedDict()
 
@@ -191,7 +194,8 @@ class EvidenceVerificationService:
             f"cb={int(self._enable_claimbuster and bool(self._claimbuster_api_key))},"
             f"newsapi={int(self._enable_newsapi and bool(self._newsapi_api_key))},"
             f"wiki={int(self._enable_wikipedia_rag)},"
-            f"opennews={int(self._enable_open_news_rag)}"
+            f"opennews={int(self._enable_open_news_rag)},"
+            f"nli={int(bool(self._nli_classifier and self._nli_classifier.is_available()))}"
         )
         raw = "\n".join(
             [
@@ -1089,6 +1093,7 @@ class EvidenceVerificationService:
             raw_passages,
             entities=entities,
             limit=8,
+            nli_classifier=self._nli_classifier,
         )
 
         # Backfill passage-derived relevance/stance onto structured source items.

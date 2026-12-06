@@ -16,9 +16,12 @@ const STATE_PRESENTATION: Record<
     dotClass: "bg-slate-400",
     label: "Checking",
   },
-  online: { dotClass: "bg-emerald-500", label: "Connected" },
-  degraded: { dotClass: "bg-amber-500", label: "Degraded" },
-  offline: { dotClass: "bg-rose-500", label: "Offline" },
+  online: {
+    dotClass: "bg-emerald-600 dark:bg-emerald-400",
+    label: "Connected",
+  },
+  degraded: { dotClass: "bg-amber-600 dark:bg-amber-400", label: "Degraded" },
+  offline: { dotClass: "bg-rose-600 dark:bg-rose-400", label: "Offline" },
 };
 
 export function ConnectionBadge({
@@ -29,8 +32,8 @@ export function ConnectionBadge({
   const presentation = STATE_PRESENTATION[connectionState];
 
   return (
-    <div className={cn("inline-flex items-center gap-2", className)}>
-      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+    <div className={cn("inline-flex items-center gap-1.5", className)}>
+      <span className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
         <span
           className={cn("h-2 w-2 rounded-full", presentation.dotClass)}
           aria-hidden="true"
@@ -42,7 +45,7 @@ export function ConnectionBadge({
           type="button"
           onClick={onRefresh}
           aria-label="Refresh connection status"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-elevated hover:text-ink sm:h-7 sm:w-7"
         >
           <RefreshCw
             className={cn(

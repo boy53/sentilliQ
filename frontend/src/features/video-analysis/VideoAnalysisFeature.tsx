@@ -227,17 +227,17 @@ export function VideoAnalysisFeature() {
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
               className={cn(
-                "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors",
+                "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors",
                 isDragging
-                  ? "border-slate-500 bg-slate-100/70 dark:border-slate-400 dark:bg-slate-900/60"
-                  : "border-slate-300 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-950/50",
+                  ? "border-accent bg-elevated/80"
+                  : "border-border-subtle bg-elevated/35",
               )}
             >
-              <Upload className="h-6 w-6 text-slate-400" aria-hidden="true" />
-              <p className="mt-2 text-sm font-medium text-slate-800 dark:text-slate-200">
+              <Upload className="h-6 w-6 text-ink-muted" aria-hidden="true" />
+              <p className="mt-2 text-sm font-medium text-ink">
                 Drag and drop a short video clip here, or choose a file
               </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-ink-muted">
                 MP4 or WebM · Max {formatBytes(MAX_VIDEO_SIZE_BYTES)} · Max{" "}
                 {MAX_VIDEO_DURATION_SECONDS}s
               </p>
@@ -263,7 +263,7 @@ export function VideoAnalysisFeature() {
             </div>
 
             {file && previewUrl && (
-              <div className="grid gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800 lg:grid-cols-[1.2fr_1fr]">
+              <div className="grid gap-4 rounded-lg border border-border-subtle bg-canvas/50 p-4 lg:grid-cols-[1.2fr_1fr]">
                 <video
                   src={previewUrl}
                   controls
@@ -291,44 +291,36 @@ export function VideoAnalysisFeature() {
                       setValidationError(metaErr);
                     }
                   }}
-                  className="max-h-64 w-full rounded-lg bg-slate-950"
+                  className="max-h-64 w-full rounded-md bg-ink dark:bg-canvas"
                 />
 
                 <div className="flex flex-col justify-between space-y-3 text-xs">
                   <div className="space-y-2">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <p className="text-sm font-semibold text-ink">
                       File information
                     </p>
                     <dl className="grid grid-cols-2 gap-2">
                       <div>
-                        <dt className="text-slate-500 dark:text-slate-400">
-                          File name
-                        </dt>
-                        <dd className="truncate font-medium text-slate-900 dark:text-slate-100">
+                        <dt className="text-ink-muted">File name</dt>
+                        <dd className="truncate font-medium text-ink">
                           {file.name}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500 dark:text-slate-400">
-                          Format
-                        </dt>
-                        <dd className="font-medium text-slate-900 dark:text-slate-100">
+                        <dt className="text-ink-muted">Format</dt>
+                        <dd className="font-mono font-medium text-ink">
                           {file.type}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500 dark:text-slate-400">
-                          File size
-                        </dt>
-                        <dd className="tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                        <dt className="text-ink-muted">File size</dt>
+                        <dd className="tabular-nums font-mono font-medium text-ink">
                           {formatBytes(file.size)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500 dark:text-slate-400">
-                          Duration
-                        </dt>
-                        <dd className="tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                        <dt className="text-ink-muted">Duration</dt>
+                        <dd className="tabular-nums font-mono font-medium text-ink">
                           {durationSeconds !== null
                             ? `${durationSeconds.toFixed(1)}s`
                             : "—"}
@@ -336,21 +328,15 @@ export function VideoAnalysisFeature() {
                       </div>
                       {resolution && (
                         <div>
-                          <dt className="text-slate-500 dark:text-slate-400">
-                            Resolution
-                          </dt>
-                          <dd className="tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                          <dt className="text-ink-muted">Resolution</dt>
+                          <dd className="tabular-nums font-mono font-medium text-ink">
                             {resolution.width} × {resolution.height}
                           </dd>
                         </div>
                       )}
                       <div>
-                        <dt className="text-slate-500 dark:text-slate-400">
-                          Sampling
-                        </dt>
-                        <dd className="font-medium text-slate-900 dark:text-slate-100">
-                          1 fps (max 30)
-                        </dd>
+                        <dt className="text-ink-muted">Sampling</dt>
+                        <dd className="font-medium text-ink">1 fps (max 30)</dd>
                       </div>
                     </dl>
                   </div>
@@ -377,7 +363,7 @@ export function VideoAnalysisFeature() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="video-caption-text"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Accompanying text (optional)
                 </label>
@@ -404,14 +390,14 @@ export function VideoAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Clip description or claim"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="video-source-context"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Source context (optional)
                 </label>
@@ -438,18 +424,18 @@ export function VideoAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Channel or upload context"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
               <input
                 type="checkbox"
                 checked={skipCache}
                 onChange={(e) => setSkipCache(e.target.checked)}
                 disabled={submitting}
-                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-700 dark:text-slate-100"
+                className="h-4 w-4 rounded border-border-subtle accent-accent"
               />
               Re-run even if analyzed before
             </label>
@@ -473,14 +459,12 @@ export function VideoAnalysisFeature() {
               />
             )}
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="rounded-lg border border-border-subtle bg-elevated/45 px-4 py-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-700 dark:text-slate-300">
+                <span className="font-medium text-ink-secondary">
                   Processing status
                 </span>
-                <span className="text-slate-600 dark:text-slate-400">
-                  {statusLabel}
-                </span>
+                <span className="font-mono text-ink-muted">{statusLabel}</span>
               </div>
               {submitting && (
                 <ProgressBar
@@ -527,14 +511,14 @@ export function VideoAnalysisFeature() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3
             id="video-results-heading"
-            className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+            className="text-sm font-semibold text-ink"
           >
             Analysis results
           </h3>
           {result && (
             <Link
               to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
             >
               Open full results report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

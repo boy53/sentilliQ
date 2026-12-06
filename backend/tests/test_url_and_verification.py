@@ -853,3 +853,115 @@ def test_rag_claim_extraction_bm25_and_mmr_dedup() -> None:
     assert len(passages) == 2
     assert passages[0].id == "E1"
     assert passages[0].relevance_score >= passages[1].relevance_score
+
+
+def test_rag_nli_stance_refinement_fallback_and_registry_wiring(tmp_path: Path) -> None:
+    """NLI cross-encoder refines stance on non-explicit passages and falls back cleanly."""
+    from dataclasses import dataclass
+
+    from app.dependencies.services import get_nli_stance_classifier
+    from app.services.rag_retrieval import RawCandidatePassage, rerank_evidence_passages
+
+    from ai.base.fetch import ModelChecksumError
+    from ai.base.registry import RegistryEntry, register_model
+    from ai.nlp.inference.nli_stance import TransformersNLIStanceClassifier
+
+    @dataclass(frozen=True)
+    class _FakeNLIScore:
+        stance: str
+
+    class _StubNLI:
+        def __init__(self, *, available: bool = True, fail: Exception | None = None) -> None:
+            self.available = available
+            self.fail = fail
+            self.calls: list[list[tuple[str, str]]] = []
+
+        def is_available(self) -> bool:
+            return self.available
+
+        def predict_stance_batch(self, pairs: list[tuple[str, str]]) -> list[_FakeNLIScore]:
+            self.calls.append(list(pairs))
+            if self.fail is not None:
+                raise self.fail
+            return [_FakeNLIScore(stance="contradicting") for _ in pairs]
+
+    claims = [("The Mont-Blanc bridge in Geneva collapsed overnight.", 0.9)]
+    candidates = [
+        RawCandidatePassage(
+            source_type="fact_check",
+            provider="Google Fact Check",
+            title="Fact check on Geneva bridge collapse",
+            snippet="Rated False.",
+            url="https://fc.example/1",
+            publisher="Check",
+            published_at=None,
+            explicit_stance="contradicting",
+        ),
+        RawCandidatePassage(
+            source_type="news",
+            provider="Swiss Info",
+            title="Mont-Blanc cable car maintenance update in Geneva",
+            snippet="Mont-Blanc summer cable car inspection scheduled in Geneva.",
+            url="https://news.example/2",
+            publisher="Swiss Info",
+            published_at=None,
+        ),
+    ]
+
+    # 1. NLI refines semantic contradiction on non-explicit passages while skipping explicit ones.
+    nli_stub = _StubNLI(available=True)
+    refined = rerank_evidence_passages(claims, candidates, nli_classifier=nli_stub)
+    assert len(nli_stub.calls) == 1
+    assert len(nli_stub.calls[0]) == 1  # Only the news passage, not fact_check with explicit_stance
+    news_passage = next(p for p in refined if p.source_type == "news")
+    assert news_passage.stance == "contradicting"
+
+    # 2. Unavailable NLI or non-checksum runtime error falls back cleanly to heuristic stance.
+    unavailable_stub = _StubNLI(available=False)
+    fallback_unavail = rerank_evidence_passages(claims, candidates, nli_classifier=unavailable_stub)
+    assert unavailable_stub.calls == []
+    assert next(p for p in fallback_unavail if p.source_type == "news").stance == "related"
+
+    runtime_err_stub = _StubNLI(available=True, fail=RuntimeError("transient failure"))
+    fallback_err = rerank_evidence_passages(claims, candidates, nli_classifier=runtime_err_stub)
+    assert next(p for p in fallback_err if p.source_type == "news").stance == "related"
+
+    # 3. ModelChecksumError must propagate rather than silently bypassing integrity checks.
+    tampered_stub = _StubNLI(available=True, fail=ModelChecksumError("SHA-256 mismatch"))
+    with pytest.raises(ModelChecksumError, match="SHA-256 mismatch"):
+        rerank_evidence_passages(claims, candidates, nli_classifier=tampered_stub)
+
+    # 4. Dependency provider resolves verification_nli from registry.yaml when registered.
+    reg_path = tmp_path / "model_artifacts" / "registry.yaml"
+    assert (
+        get_nli_stance_classifier(Settings(_env_file=None, model_registry_path=str(reg_path)))
+        is None
+    )
+
+    register_model(
+        reg_path,
+        "verification_nli",
+        RegistryEntry(
+            model_id="nli-deberta-v3-xsmall",
+            version="1.0.0",
+            task="nli_stance",
+            runtime="pytorch",
+            path="nlp/nli-stance-verifier",
+            weights_sha256="a" * 64,
+            base_model="cross-encoder/nli-deberta-v3-xsmall",
+        ),
+    )
+    resolved = get_nli_stance_classifier(
+        Settings(_env_file=None, model_registry_path=str(reg_path))
+    )
+    assert isinstance(resolved, TransformersNLIStanceClassifier)
+    assert (
+        get_nli_stance_classifier(
+            Settings(
+                _env_file=None,
+                model_registry_path=str(reg_path),
+                enable_nli_stance_verification=False,
+            )
+        )
+        is None
+    )

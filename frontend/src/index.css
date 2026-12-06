@@ -5,24 +5,28 @@
 @layer base {
   :root {
     color-scheme: light;
-    --bg-canvas: 248 250 252;
+    --bg-canvas: 247 246 242;
     --bg-surface: 255 255 255;
-    --bg-elevated: 241 245 249;
-    --border-subtle: 226 232 240;
-    --text-primary: 15 23 42;
-    --text-secondary: 51 65 85;
-    --text-muted: 100 116 139;
+    --bg-elevated: 239 236 229;
+    --border-subtle: 226 223 214;
+    --text-primary: 20 22 26;
+    --text-secondary: 71 75 84;
+    --text-muted: 99 104 115;
+    --accent: 29 78 216;
+    --accent-hover: 30 64 175;
   }
 
   .dark {
     color-scheme: dark;
-    --bg-canvas: 2 6 23;
-    --bg-surface: 15 23 42;
-    --bg-elevated: 30 41 59;
-    --border-subtle: 30 41 59;
-    --text-primary: 248 250 252;
-    --text-secondary: 203 213 225;
-    --text-muted: 148 163 184;
+    --bg-canvas: 17 18 20;
+    --bg-surface: 24 26 31;
+    --bg-elevated: 33 36 43;
+    --border-subtle: 42 46 55;
+    --text-primary: 243 242 238;
+    --text-secondary: 182 185 194;
+    --text-muted: 143 149 163;
+    --accent: 96 165 250;
+    --accent-hover: 147 197 253;
   }
 
   html,
@@ -38,7 +42,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid rgb(100 116 139);
+    outline: 2px solid rgb(var(--accent));
     outline-offset: 2px;
   }
 }

@@ -326,7 +326,7 @@ export function OverviewDashboardFeature() {
             id: "text",
             label: "Text",
             count: data.text,
-            tone: "teal",
+            tone: "cobalt",
           },
           {
             id: "image",
@@ -338,7 +338,7 @@ export function OverviewDashboardFeature() {
             id: "meme",
             label: "Meme",
             count: data.meme,
-            tone: "emerald",
+            tone: "stone",
           },
           {
             id: "screenshot",
@@ -350,13 +350,13 @@ export function OverviewDashboardFeature() {
             id: "video",
             label: "Video",
             count: data.video,
-            tone: "amber",
+            tone: "cobalt",
           },
           {
             id: "url",
             label: "URL",
             count: data.url,
-            tone: "rose",
+            tone: "sky",
           },
         ]
       : [];
@@ -703,9 +703,7 @@ export function OverviewDashboardFeature() {
           </CardHeader>
           <CardContent className="space-y-4">
             {!data || data.activityBuckets.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No activity yet.
-              </p>
+              <p className="text-xs text-ink-muted">No activity yet.</p>
             ) : (
               <>
                 <div className="flex flex-wrap gap-2">
@@ -733,9 +731,7 @@ export function OverviewDashboardFeature() {
           </CardHeader>
           <CardContent>
             {!data || data.total === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No data yet.
-              </p>
+              <p className="text-xs text-ink-muted">No data yet.</p>
             ) : (
               <div className="grid gap-5 sm:grid-cols-[auto_1fr] sm:items-center">
                 <DonutChart
@@ -766,7 +762,7 @@ export function OverviewDashboardFeature() {
           </CardHeader>
           <CardContent>
             {!data || data.total === 0 || !data.classificationCounts ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 {data && data.total > 0
                   ? "Breakdown unavailable."
                   : "No scored analyses yet."}
@@ -792,20 +788,18 @@ export function OverviewDashboardFeature() {
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
-                <span className="text-slate-600 dark:text-slate-400">
-                  API server
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-medium text-slate-900 dark:text-slate-100">
+              <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                <span className="text-ink-secondary">API server</span>
+                <span className="inline-flex items-center gap-1.5 font-medium text-ink">
                   <span
                     className={`h-2 w-2 rounded-full ${
                       apiStatus === "ok"
-                        ? "bg-emerald-500"
+                        ? "bg-emerald-600 dark:bg-emerald-400"
                         : apiStatus === "warn"
-                          ? "bg-amber-500"
+                          ? "bg-amber-600 dark:bg-amber-400"
                           : apiStatus === "error"
-                            ? "bg-rose-500"
-                            : "bg-slate-400"
+                            ? "bg-rose-600 dark:bg-rose-400"
+                            : "bg-ink-muted"
                     }`}
                     aria-hidden="true"
                   />
@@ -817,22 +811,18 @@ export function OverviewDashboardFeature() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
-                <span className="text-slate-600 dark:text-slate-400">
-                  Database
-                </span>
-                <span className="tabular-nums font-medium text-slate-900 dark:text-slate-100">
+              <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                <span className="text-ink-secondary">Database</span>
+                <span className="tabular-nums font-mono font-medium text-ink">
                   {dbConnected
                     ? `Connected (${formatLatency(readiness?.checks.database_latency_ms)})`
                     : "Unavailable"}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
-                <span className="text-slate-600 dark:text-slate-400">
-                  Registered models
-                </span>
-                <span className="font-medium text-slate-900 dark:text-slate-100">
+              <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                <span className="text-ink-secondary">Registered models</span>
+                <span className="font-mono font-medium text-ink">
                   {registryLoaded
                     ? `${modelsRegistered} registered`
                     : "Registry missing"}
@@ -847,10 +837,8 @@ export function OverviewDashboardFeature() {
                   className="flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
-                    <p className="font-medium text-slate-800 dark:text-slate-200">
-                      {row.name}
-                    </p>
-                    <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="font-medium text-ink">{row.name}</p>
+                    <p className="truncate text-[11px] text-ink-muted">
                       {row.detail}
                     </p>
                   </div>
@@ -865,18 +853,16 @@ export function OverviewDashboardFeature() {
       </div>
 
       <Card padding="none">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Recent analyses
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h3 className="text-sm font-semibold text-ink">Recent analyses</h3>
+            <p className="text-xs text-ink-muted">
               Latest completed and partial runs.
             </p>
           </div>
           <Link
             to="/history"
-            className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
           >
             All history
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -891,7 +877,7 @@ export function OverviewDashboardFeature() {
             />
           </div>
         ) : (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          <ul className="divide-y divide-border-subtle">
             {data.recent.map((item) => {
               const itemCredibility =
                 item.overall_risk_score !== null
@@ -911,19 +897,19 @@ export function OverviewDashboardFeature() {
                         {item.status}
                       </Badge>
                       <RiskTierBadge tier={item.risk_tier} />
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-[11px] text-ink-muted">
                         {formatTimestamp(item.created_at)}
                       </span>
                     </div>
                     <Link
                       to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                      className="block truncate text-sm font-medium text-slate-900 hover:text-sky-700 dark:text-slate-100 dark:hover:text-sky-400"
+                      className="block truncate text-sm font-medium text-ink hover:text-accent"
                     >
                       {item.title_or_snippet || item.analysis_id}
                     </Link>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-4 text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                  <div className="flex shrink-0 items-center gap-4 font-mono text-xs tabular-nums text-ink-muted">
                     <span>
                       Credibility{" "}
                       {itemCredibility !== null
@@ -935,7 +921,7 @@ export function OverviewDashboardFeature() {
                     </span>
                     <Link
                       to={`/results/${encodeURIComponent(item.analysis_id)}`}
-                      className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                      className="font-sans font-medium text-accent hover:text-accent-hover hover:underline"
                     >
                       Open
                     </Link>

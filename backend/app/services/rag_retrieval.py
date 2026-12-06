@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
+from ai.base.fetch import ModelChecksumError
 from shared.contracts.nlp import NamedEntity
 from shared.contracts.verification import (
     ClaimVerificationItem,
@@ -916,6 +919,23 @@ def compute_bm25_scores(
     return scores
 
 
+logger = logging.getLogger(__name__)
+
+
+class _NLIStanceScoreProtocol(Protocol):
+    stance: NewsStanceHint
+
+
+class NLIStancePredictorProtocol(Protocol):
+    """Structural protocol for batched NLI cross-encoder stance scoring."""
+
+    def is_available(self) -> bool: ...
+
+    def predict_stance_batch(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> Sequence[_NLIStanceScoreProtocol]: ...
+
+
 def _jaccard_similarity(left: set[str], right: set[str]) -> float:
     if not left or not right:
         return 0.0
@@ -928,6 +948,7 @@ def rerank_evidence_passages(
     *,
     entities: Sequence[NamedEntity] | None = None,
     limit: int = 8,
+    nli_classifier: NLIStancePredictorProtocol | None = None,
 ) -> list[EvidencePassage]:
     """Score retrieved passages via BM25 + entity coverage, deduplicate via MMR, and assign IDs."""
     if not candidates or not claims:
@@ -997,6 +1018,39 @@ def rerank_evidence_passages(
         selected_term_sets.append(cand_terms)
         if len(selected) >= limit:
             break
+
+    # Refine stance on final non-explicit passages with local NLI cross-encoder when available.
+    if nli_classifier is not None and selected:
+        try:
+            if nli_classifier.is_available():
+                nli_indices: list[int] = []
+                nli_pairs: list[tuple[str, str]] = []
+                for idx, (_score, claim_idx, _stance, cand) in enumerate(selected):
+                    if cand.explicit_stance is not None:
+                        continue
+                    title_clean = cand.title.strip()
+                    snippet_clean = cand.snippet.strip()
+                    premise = (
+                        title_clean
+                        if not snippet_clean or snippet_clean == title_clean
+                        else f"{title_clean}. {snippet_clean}"
+                    )
+                    nli_indices.append(idx)
+                    nli_pairs.append((premise, claims[claim_idx][0]))
+
+                if nli_pairs:
+                    nli_results = nli_classifier.predict_stance_batch(nli_pairs)
+                    if len(nli_results) == len(nli_indices):
+                        for pos, nli_score in zip(nli_indices, nli_results, strict=True):
+                            rel_score, claim_idx, _old_stance, cand = selected[pos]
+                            selected[pos] = (rel_score, claim_idx, nli_score.stance, cand)
+        except ModelChecksumError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "NLI stance refinement failed cleanly; keeping heuristic stance.",
+                extra={"error_type": type(exc).__name__},
+            )
 
     passages: list[EvidencePassage] = []
     for idx, (rel_score, claim_idx, stance, cand) in enumerate(selected, start=1):

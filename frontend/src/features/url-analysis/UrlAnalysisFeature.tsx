@@ -128,13 +128,13 @@ export function UrlAnalysisFeature() {
             <div className="space-y-1.5">
               <label
                 htmlFor="url-analysis-input"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                className="block text-xs font-medium text-ink-secondary"
               >
                 Article or webpage URL
               </label>
               <div className="relative">
                 <Link2
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
                   aria-hidden="true"
                 />
                 <input
@@ -151,10 +151,10 @@ export function UrlAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="https://example.com/news/article"
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-10 w-full rounded-lg border border-border-subtle bg-canvas pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none disabled:opacity-60"
                 />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 Accepts public http:// or https:// HTML articles up to 2 MB.
               </p>
             </div>
@@ -163,7 +163,7 @@ export function UrlAnalysisFeature() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="url-source-context"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Source context (optional)
                 </label>
@@ -175,18 +175,18 @@ export function UrlAnalysisFeature() {
                   onChange={(e) => setSourceContext(e.target.value)}
                   disabled={submitting}
                   placeholder="Shared via social feed, wire outlet, or note"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div className="flex items-end pb-1.5">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
                   <input
                     type="checkbox"
                     checked={skipCache}
                     onChange={(e) => setSkipCache(e.target.checked)}
                     disabled={submitting}
-                    className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-700 dark:text-slate-100"
+                    className="h-4 w-4 rounded border-border-subtle accent-accent"
                   />
                   Re-fetch even if analyzed before
                 </label>
@@ -259,7 +259,7 @@ export function UrlAnalysisFeature() {
             <div className="flex flex-wrap items-center gap-2">
               <h3
                 id="url-results-heading"
-                className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                className="text-sm font-semibold text-ink"
               >
                 Analysis results
               </h3>
@@ -269,7 +269,7 @@ export function UrlAnalysisFeature() {
             </div>
             <Link
               to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
             >
               Open full results report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

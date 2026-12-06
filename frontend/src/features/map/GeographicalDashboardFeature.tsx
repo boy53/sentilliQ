@@ -37,9 +37,9 @@ import {
 } from "../../utils";
 
 const LEGEND_ITEMS = [
-  { label: "Text", dotClass: "bg-teal-600" },
-  { label: "OCR", dotClass: "bg-amber-500" },
-  { label: "Photo GPS", dotClass: "bg-emerald-500" },
+  { label: "Text", dotClass: "bg-accent" },
+  { label: "OCR", dotClass: "bg-amber-600 dark:bg-amber-400" },
+  { label: "Photo GPS", dotClass: "bg-emerald-600 dark:bg-emerald-400" },
 ] as const;
 
 export function GeographicalDashboardFeature() {
@@ -288,7 +288,7 @@ export function GeographicalDashboardFeature() {
               setSearchParams({});
             }
           }}
-          className="h-9 min-w-[210px] rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 min-w-[210px] rounded-md border border-border-subtle bg-surface px-3 text-sm text-ink focus:border-accent focus:outline-none"
         >
           {selectableIds.length === 0 && (
             <option value="">No analyses available</option>
@@ -307,7 +307,7 @@ export function GeographicalDashboardFeature() {
             setSelectedLocationIdx(null);
             setProvenanceFilter(e.target.value as LocationProvenance | "all");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="all">All sources</option>
           <option value="user_text">Text</option>
@@ -322,7 +322,7 @@ export function GeographicalDashboardFeature() {
             setSelectedLocationIdx(null);
             setCountryFilter(e.target.value);
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="all">All countries</option>
           {countryOptions.map(([code, name]) => (
@@ -339,7 +339,7 @@ export function GeographicalDashboardFeature() {
             setSelectedLocationIdx(null);
             setEntityTypeFilter(e.target.value as LocationEntityType | "all");
           }}
-          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+          className="h-9 rounded-md border border-border-subtle bg-surface px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
         >
           <option value="all">All entity types</option>
           <option value="GPE">GPE (City / Country)</option>
@@ -351,7 +351,7 @@ export function GeographicalDashboardFeature() {
         <label className="relative min-w-[190px] flex-1">
           <span className="sr-only">Search locations</span>
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
             aria-hidden="true"
           />
           <input
@@ -363,7 +363,7 @@ export function GeographicalDashboardFeature() {
               setLocationSearch(e.target.value);
             }}
             placeholder="Filter by city, country, or mention..."
-            className="h-9 w-full rounded-md border border-slate-200 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:focus:border-slate-400"
+            className="h-9 w-full rounded-md border border-border-subtle bg-surface pl-8 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
           />
         </label>
 
@@ -391,7 +391,7 @@ export function GeographicalDashboardFeature() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <span className="text-xs font-semibold text-ink">
                   Selected analysis
                 </span>
                 <Badge variant="outline" className="capitalize">
@@ -409,16 +409,16 @@ export function GeographicalDashboardFeature() {
                   </Badge>
                 )}
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs text-ink-secondary">
                 Assessment:{" "}
-                <span className="font-medium">
+                <span className="font-medium text-ink">
                   {deriveHistoryAssessmentLabel(
                     activeReport.final_result?.risk_tier ?? null,
                     activeReport.status,
                   )}
                 </span>{" "}
                 · Credibility{" "}
-                <span className="tabular-nums font-medium">
+                <span className="font-mono tabular-nums font-medium text-ink">
                   {credibilityScore !== null
                     ? formatScorePercent(credibilityScore)
                     : "Unavailable"}
@@ -429,7 +429,7 @@ export function GeographicalDashboardFeature() {
                 </time>
               </p>
               {activeReport.final_result?.summary && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-ink-muted">
                   {activeReport.final_result.summary}
                 </p>
               )}
@@ -437,7 +437,7 @@ export function GeographicalDashboardFeature() {
 
             <Link
               to={`/results/${encodeURIComponent(activeReport.analysis_id)}`}
-              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
             >
               Open full report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -509,13 +509,13 @@ export function GeographicalDashboardFeature() {
             <div className="flex flex-wrap justify-center gap-2">
               <Link
                 to="/analyze/text"
-                className="inline-flex h-8 items-center rounded-md bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+                className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-medium text-white hover:bg-accent-hover dark:text-slate-950"
               >
                 Analyze text
               </Link>
               <Link
                 to="/analyze/image"
-                className="inline-flex h-8 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface px-3 text-xs font-medium text-ink hover:bg-elevated"
               >
                 Analyze image
               </Link>
@@ -524,7 +524,7 @@ export function GeographicalDashboardFeature() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+      <div className="flex flex-wrap items-center gap-4 text-xs text-ink-muted">
         <span>Sources:</span>
         {LEGEND_ITEMS.map((item) => (
           <span key={item.label} className="inline-flex items-center gap-1.5">
@@ -541,15 +541,15 @@ export function GeographicalDashboardFeature() {
         (resolvedLocations.length > 0 || unresolvedMentions.length > 0) && (
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-ink">
                 Resolved locations
               </h3>
               {resolvedLocations.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-2 text-xs text-ink-muted">
                   No resolved coordinates for the selected filter.
                 </p>
               ) : (
-                <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
+                <ul className="mt-3 divide-y divide-border-subtle">
                   {resolvedLocations.map((loc, idx) => {
                     const { cityOrPlace, countryLabel } =
                       formatLocationHierarchy(loc);
@@ -561,7 +561,7 @@ export function GeographicalDashboardFeature() {
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-medium text-slate-900 dark:text-slate-100">
+                            <p className="font-medium text-ink">
                               {cityOrPlace}
                             </p>
                             {countryLabel && (
@@ -573,7 +573,7 @@ export function GeographicalDashboardFeature() {
                               </Badge>
                             )}
                           </div>
-                          <p className="text-slate-500 dark:text-slate-400">
+                          <p className="text-ink-muted">
                             Mention: {loc.surface_form} ·{" "}
                             {formatLocationProvenance(loc.provenance)} ·{" "}
                             {loc.entity_type}
@@ -582,7 +582,7 @@ export function GeographicalDashboardFeature() {
                               : ""} · {loc.provider}
                           </p>
                           {loc.context_snippet && (
-                            <p className="text-[11px] italic text-slate-500 dark:text-slate-400">
+                            <p className="text-[11px] italic text-ink-muted">
                               &ldquo;{loc.context_snippet}&rdquo;
                             </p>
                           )}
@@ -593,7 +593,7 @@ export function GeographicalDashboardFeature() {
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-end sm:gap-1">
-                          <div className="text-right font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                          <div className="text-right font-mono text-[11px] tabular-nums text-ink-muted">
                             <p>
                               {loc.latitude.toFixed(3)},{" "}
                               {loc.longitude.toFixed(3)}
@@ -620,27 +620,25 @@ export function GeographicalDashboardFeature() {
             </Card>
 
             <Card>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-ink">
                 Unresolved mentions
               </h3>
               {unresolvedMentions.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-2 text-xs text-ink-muted">
                   No unresolved place mentions.
                 </p>
               ) : (
-                <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
+                <ul className="mt-3 divide-y divide-border-subtle">
                   {unresolvedMentions.map((u, idx) => (
                     <li
                       key={`${u.surface_form}-${idx}`}
                       className="flex items-center justify-between gap-3 py-2.5 text-xs"
                     >
-                      <span className="font-medium text-slate-900 dark:text-slate-100">
+                      <span className="font-medium text-ink">
                         {u.surface_form} ({u.entity_type} ·{" "}
                         {formatLocationProvenance(u.provenance)})
                       </span>
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {u.reason}
-                      </span>
+                      <span className="text-ink-muted">{u.reason}</span>
                     </li>
                   ))}
                 </ul>

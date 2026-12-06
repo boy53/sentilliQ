@@ -128,6 +128,7 @@ class Settings(BaseSettings):
     verification_allow_live: bool = True
     enable_wikipedia_rag: bool = True
     enable_open_news_rag: bool = True
+    enable_nli_stance_verification: bool = True
     verification_cache_ttl_seconds: int = Field(default=600, ge=0, le=86400)
     verification_cache_max_entries: int = Field(default=256, ge=0, le=4096)
     enable_google_fact_check: bool = True

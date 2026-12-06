@@ -27,9 +27,9 @@ import {
 import { Badge, Card, RiskTierBadge } from "../ui";
 
 const MARKER_COLORS: Record<LocationProvenance, string> = {
-  user_text: "#0d9488",
-  ocr_text: "#f59e0b",
-  exif_gps: "#10b981",
+  user_text: "#1d4ed8",
+  ocr_text: "#d97706",
+  exif_gps: "#047857",
 };
 
 export interface MapAnalysisContext {
@@ -126,21 +126,19 @@ export function BaseMapViewport({
 
   return (
     <Card padding="none" className="overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-5 py-3.5">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Locations
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <h3 className="text-sm font-semibold text-ink">Locations</h3>
+          <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-muted">
             {validLocations.length > 0
               ? `${validLocations.length} ${validLocations.length === 1 ? "location" : "locations"}`
               : "No coordinates"}
           </p>
         </div>
 
-        <p className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+        <p className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-elevated/60 px-2.5 py-1 text-[11px] text-ink-secondary">
           <Info
-            className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400"
+            className="h-3.5 w-3.5 shrink-0 text-accent"
             aria-hidden="true"
           />
           <span>
@@ -154,23 +152,18 @@ export function BaseMapViewport({
         <div
           role="status"
           aria-live="polite"
-          className="flex min-h-[16rem] flex-col items-center justify-center bg-slate-50/70 px-6 py-10 text-center dark:bg-slate-950/40"
+          className="flex min-h-[16rem] flex-col items-center justify-center bg-elevated/35 px-6 py-10 text-center"
         >
-          <MapPin
-            className="h-6 w-6 text-slate-400 dark:text-slate-500"
-            aria-hidden="true"
-          />
-          <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
-            {emptyTitle}
-          </p>
-          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          <MapPin className="h-6 w-6 text-ink-muted" aria-hidden="true" />
+          <p className="mt-3 text-sm font-semibold text-ink">{emptyTitle}</p>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
             {emptyDescription}
           </p>
           {emptyAction && <div className="mt-4">{emptyAction}</div>}
         </div>
       ) : (
         <>
-          <div className="leaflet-pane-contained h-96 w-full bg-slate-100 dark:bg-slate-950">
+          <div className="leaflet-pane-contained h-96 w-full bg-elevated">
             <MapContainer
               center={center}
               zoom={zoom}
@@ -278,7 +271,7 @@ export function BaseMapViewport({
                             </p>
                             <Link
                               to={`/results/${encodeURIComponent(analysisContext.analysisId)}`}
-                              className="inline-block font-medium text-sky-700 hover:underline"
+                              className="inline-block font-medium text-blue-700 hover:underline"
                             >
                               Open full report
                             </Link>
@@ -296,7 +289,7 @@ export function BaseMapViewport({
             </MapContainer>
           </div>
 
-          <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
+          <div className="border-t border-border-subtle px-4 py-3">
             <ul
               aria-label="Map marker locations"
               className="flex flex-wrap items-center gap-2"
@@ -315,8 +308,8 @@ export function BaseMapViewport({
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
                         isSelected
-                          ? "border-teal-600 bg-teal-50 text-teal-900 dark:border-teal-400 dark:bg-teal-950/40 dark:text-teal-200"
-                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+                          ? "border-accent bg-elevated text-ink ring-1 ring-accent/40"
+                          : "border-border-subtle bg-surface text-ink-secondary hover:bg-elevated hover:text-ink",
                       )}
                     >
                       <span
@@ -341,7 +334,7 @@ export function BaseMapViewport({
               })}
             </ul>
             {analysisContext && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 text-[11px] text-ink-muted">
                 <span>Linked report:</span>
                 <RiskTierBadge tier={analysisContext.riskTier} />
                 <span className="capitalize">

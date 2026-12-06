@@ -20,7 +20,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       role="group"
       aria-label="Color theme"
       className={cn(
-        "inline-flex items-center rounded-md border border-slate-200 p-0.5 dark:border-slate-800",
+        "inline-flex items-center rounded-md border border-border-subtle bg-canvas p-0.5",
         className,
       )}
     >
@@ -34,11 +34,11 @@ export function ThemeToggle({ className }: { className?: string }) {
             aria-pressed={active}
             onClick={() => setTheme(mode)}
             className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded text-xs transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:focus-visible:ring-slate-400",
+              "inline-flex h-11 w-11 items-center justify-center rounded text-xs transition-colors sm:h-7 sm:w-7",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               active
-                ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100"
-                : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100",
+                ? "bg-surface text-ink shadow-sm"
+                : "text-ink-muted hover:text-ink",
             )}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />

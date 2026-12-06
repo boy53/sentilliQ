@@ -77,16 +77,13 @@ export function SystemReadinessOverview() {
   return (
     <section aria-labelledby="status-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3
-          id="status-heading"
-          className="text-sm font-semibold text-slate-900 dark:text-slate-100"
-        >
+        <h3 id="status-heading" className="text-sm font-semibold text-ink">
           Status
         </h3>
 
         <div className="flex items-center gap-3">
           {lastCheckedAt && (
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-mono text-xs tabular-nums text-ink-muted">
               Checked {formatTimestamp(lastCheckedAt)}
             </span>
           )}

@@ -216,17 +216,17 @@ export function ImageAnalysisFeature() {
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
               className={cn(
-                "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors",
+                "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors",
                 isDragging
-                  ? "border-slate-500 bg-slate-100/70 dark:border-slate-400 dark:bg-slate-900/60"
-                  : "border-slate-300 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-950/50",
+                  ? "border-accent bg-elevated/80"
+                  : "border-border-subtle bg-elevated/35",
               )}
             >
-              <Upload className="h-6 w-6 text-slate-400" aria-hidden="true" />
-              <p className="mt-2 text-sm font-medium text-slate-800 dark:text-slate-200">
+              <Upload className="h-6 w-6 text-ink-muted" aria-hidden="true" />
+              <p className="mt-2 text-sm font-medium text-ink">
                 Drag and drop an image here, or choose a file
               </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-ink-muted">
                 JPEG, PNG, or WebP · Max {formatBytes(MAX_IMAGE_SIZE_BYTES)}
               </p>
               <input
@@ -251,7 +251,7 @@ export function ImageAnalysisFeature() {
             </div>
 
             {file && previewUrl && (
-              <div className="flex flex-col gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-4 rounded-lg border border-border-subtle bg-canvas/50 p-4 sm:flex-row sm:items-center">
                 <img
                   src={previewUrl}
                   alt={`Preview of ${file.name}`}
@@ -274,13 +274,13 @@ export function ImageAnalysisFeature() {
                       }
                     }
                   }}
-                  className="h-32 w-full rounded-lg border border-slate-200 object-contain bg-slate-100 dark:border-slate-800 dark:bg-slate-950 sm:w-44"
+                  className="h-32 w-full rounded-md border border-border-subtle bg-elevated object-contain sm:w-44"
                 />
                 <div className="min-w-0 flex-1 space-y-1 text-xs">
-                  <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                  <p className="truncate text-sm font-medium text-ink">
                     {file.name}
                   </p>
-                  <p className="text-slate-500 dark:text-slate-400">
+                  <p className="font-mono tabular-nums text-ink-muted">
                     {file.type} · {formatBytes(file.size)}
                     {dimensions
                       ? ` · ${dimensions.width} × ${dimensions.height} px`
@@ -308,7 +308,7 @@ export function ImageAnalysisFeature() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="image-subtype"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Content type
                 </label>
@@ -319,7 +319,7 @@ export function ImageAnalysisFeature() {
                     setInputType(e.target.value as ImageInputSubtype)
                   }
                   disabled={submitting}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-sm text-slate-800 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
                 >
                   <option value="image">Photograph / image</option>
                   <option value="meme">Meme</option>
@@ -330,7 +330,7 @@ export function ImageAnalysisFeature() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="image-caption-text"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Accompanying text (optional)
                 </label>
@@ -357,14 +357,14 @@ export function ImageAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Post caption or claim"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="image-source-context"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-ink-secondary"
                 >
                   Source context (optional)
                 </label>
@@ -391,18 +391,18 @@ export function ImageAnalysisFeature() {
                   }}
                   disabled={submitting}
                   placeholder="Where the image appeared"
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-slate-400"
+                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
               <input
                 type="checkbox"
                 checked={skipCache}
                 onChange={(e) => setSkipCache(e.target.checked)}
                 disabled={submitting}
-                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-700 dark:text-slate-100"
+                className="h-4 w-4 rounded border-border-subtle accent-accent"
               />
               Re-run even if analyzed before
             </label>
@@ -473,7 +473,7 @@ export function ImageAnalysisFeature() {
             <div className="flex flex-wrap items-center gap-2">
               <h3
                 id="image-results-heading"
-                className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                className="text-sm font-semibold text-ink"
               >
                 Analysis results
               </h3>
@@ -481,14 +481,12 @@ export function ImageAnalysisFeature() {
                 <Badge variant="warning">Partial</Badge>
               )}
               {result.status === "partial" && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Partial result
-                </span>
+                <span className="text-xs text-ink-muted">Partial result</span>
               )}
             </div>
             <Link
               to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline dark:text-sky-400"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
             >
               Open full results report
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

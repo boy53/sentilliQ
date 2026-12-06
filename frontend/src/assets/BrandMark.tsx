@@ -18,25 +18,25 @@ export function BrandMark({ className, size = 34 }: BrandMarkProps) {
       <rect
         width="36"
         height="36"
-        rx="9"
-        className="fill-slate-900 dark:fill-slate-800"
+        rx="8"
+        className="fill-ink dark:fill-elevated"
       />
       <path
         d="M18 7.5L26.5 12.25V21.75L18 26.5L9.5 21.75V12.25L18 7.5Z"
-        className="stroke-slate-200/90"
+        className="stroke-canvas/85 dark:stroke-ink-secondary"
         strokeWidth="1.75"
         strokeLinejoin="round"
       />
       <path
         d="M18 17L18 8.5M18 17L25.5 21.25M18 17L10.5 21.25"
-        className="stroke-slate-400/80"
+        className="stroke-canvas/55 dark:stroke-ink-muted"
         strokeWidth="1.25"
         strokeLinecap="round"
       />
-      <circle cx="18" cy="17" r="3" className="fill-white" />
-      <circle cx="18" cy="7.5" r="2" className="fill-teal-400" />
-      <circle cx="26.5" cy="21.75" r="2" className="fill-teal-400" />
-      <circle cx="9.5" cy="21.75" r="2" className="fill-teal-400" />
+      <circle cx="18" cy="17" r="3" className="fill-canvas dark:fill-ink" />
+      <circle cx="18" cy="7.5" r="2" className="fill-accent" />
+      <circle cx="26.5" cy="21.75" r="2" className="fill-accent" />
+      <circle cx="9.5" cy="21.75" r="2" className="fill-accent" />
     </svg>
   );
 }

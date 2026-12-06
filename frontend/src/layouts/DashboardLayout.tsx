@@ -16,10 +16,10 @@ export function DashboardLayout() {
 
   return (
     <BackendTelemetryContext.Provider value={backendHealth}>
-      <div className="flex min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="flex min-h-screen bg-canvas text-ink">
         <a
           href="#main-content"
-          className="sr-only z-50 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:bg-slate-100 dark:text-slate-900"
+          className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-xs font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4 dark:text-slate-950"
         >
           Skip to main content
         </a>

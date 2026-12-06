@@ -51,7 +51,7 @@ export function ModelMetadataLine({
 }) {
   if (status === "unavailable_model") {
     return (
-      <p className="text-xs text-slate-500 dark:text-slate-400">
+      <p className="text-xs text-ink-muted">
         {statusReason || "Model not loaded."}
       </p>
     );
@@ -71,7 +71,7 @@ export function ModelMetadataLine({
       );
     }
     return (
-      <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+      <p className="font-mono text-[11px] text-ink-muted">
         {modelMeta.model_id} v{modelMeta.model_version} · {modelMeta.runtime}
         {modelMeta.calibrated ? " · calibrated" : ""}
         {latencySuffix}
@@ -80,11 +80,7 @@ export function ModelMetadataLine({
   }
 
   if (statusReason) {
-    return (
-      <p className="text-xs text-slate-500 dark:text-slate-400">
-        {statusReason}
-      </p>
-    );
+    return <p className="text-xs text-ink-muted">{statusReason}</p>;
   }
 
   return null;

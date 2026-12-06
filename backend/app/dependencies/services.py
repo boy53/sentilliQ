@@ -31,6 +31,7 @@ _cached_ocr: tuple[str, OCRServiceProtocol] | None = None
 _cached_geo: tuple[tuple[str, str, float, bool], GeolocationServiceProtocol] | None = None
 _cached_fusion: FusionServiceProtocol | None = None
 _cached_sampler: VideoFrameSamplerProtocol | None = None
+_cached_nli_stance: tuple[tuple[str, int | None], object] | None = None
 _cached_verification: tuple[tuple[object, ...], EvidenceVerificationService] | None = None
 
 
@@ -158,6 +159,32 @@ def get_url_fetcher_service(settings: SettingsDep) -> UrlFetcherService:
     )
 
 
+def get_nli_stance_classifier(settings: SettingsDep) -> object | None:
+    """Lazily initialize the optional local NLI cross-encoder when registered."""
+    global _cached_nli_stance
+    if not settings.enable_nli_stance_verification:
+        return None
+    reg_path = settings.resolve_repo_path(settings.model_registry_path)
+    mtime_ns = reg_path.stat().st_mtime_ns if reg_path.exists() else None
+    key = (str(reg_path), mtime_ns)
+    with _service_lock:
+        if _cached_nli_stance is not None and _cached_nli_stance[0] == key:
+            return _cached_nli_stance[1]
+        from ai.base.registry import ModelRegistry
+        from ai.nlp.inference.nli_stance import TransformersNLIStanceClassifier
+
+        registry = ModelRegistry.load(reg_path)
+        entry = registry.get("verification_nli")
+        instance: object | None = None
+        if entry is not None:
+            instance = TransformersNLIStanceClassifier(
+                model_dir=registry.resolve_path(entry),
+                expected_sha256=entry.weights_sha256,
+            )
+        _cached_nli_stance = (key, instance)
+        return instance
+
+
 def get_verification_service(settings: SettingsDep) -> EvidenceVerificationService:
     """Lazily initialize and share a cached EvidenceVerificationService instance."""
     global _cached_verification
@@ -178,6 +205,8 @@ def get_verification_service(settings: SettingsDep) -> EvidenceVerificationServi
     )
     wiki_enabled = bool(settings.verification_allow_live and settings.enable_wikipedia_rag)
     open_news_enabled = bool(settings.verification_allow_live and settings.enable_open_news_rag)
+    nli_classifier = get_nli_stance_classifier(settings)
+    reg_path = settings.resolve_repo_path(settings.model_registry_path)
     cache_key: tuple[object, ...] = (
         float(settings.verification_timeout_seconds),
         bool(settings.enable_google_fact_check),
@@ -188,6 +217,9 @@ def get_verification_service(settings: SettingsDep) -> EvidenceVerificationServi
         news_key,
         wiki_enabled,
         open_news_enabled,
+        bool(settings.enable_nli_stance_verification),
+        str(reg_path),
+        id(nli_classifier),
         int(settings.verification_cache_ttl_seconds),
         int(settings.verification_cache_max_entries),
     )
@@ -206,6 +238,7 @@ def get_verification_service(settings: SettingsDep) -> EvidenceVerificationServi
             enable_open_news_rag=open_news_enabled,
             cache_ttl_seconds=settings.verification_cache_ttl_seconds,
             cache_max_entries=settings.verification_cache_max_entries,
+            nli_classifier=nli_classifier,  # type: ignore[arg-type]
         )
         _cached_verification = (cache_key, instance)
         return instance

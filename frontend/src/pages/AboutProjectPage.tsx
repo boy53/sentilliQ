@@ -58,16 +58,16 @@ export function AboutProjectPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            <ul className="divide-y divide-border-subtle">
               {MODULE_ROWS.map((row) => (
                 <li
                   key={row.name}
                   className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[140px_1fr] sm:gap-4"
                 >
-                  <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  <span className="text-sm font-medium text-ink">
                     {row.name}
                   </span>
-                  <span className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  <span className="text-xs leading-relaxed text-ink-secondary">
                     {row.role}
                   </span>
                 </li>
@@ -85,21 +85,19 @@ export function AboutProjectPage() {
               </CardDescription>
             </div>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          <CardContent className="space-y-2 text-xs leading-relaxed text-ink-secondary">
             <p>
-              <strong className="font-medium text-slate-800 dark:text-slate-200">
-                Trained model:
-              </strong>{" "}
+              <strong className="font-medium text-ink">Trained model:</strong>{" "}
               Produced by a trained checkpoint.
             </p>
             <p>
-              <strong className="font-medium text-slate-800 dark:text-slate-200">
+              <strong className="font-medium text-ink">
                 Baseline heuristic:
               </strong>{" "}
               Produced by a simple fallback rule; no trained model is loaded.
             </p>
             <p>
-              <strong className="font-medium text-slate-800 dark:text-slate-200">
+              <strong className="font-medium text-ink">
                 Model not loaded:
               </strong>{" "}
               The module didn&apos;t run and is left out of the score.
@@ -114,7 +112,7 @@ export function AboutProjectPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <ul className="list-disc space-y-2 pl-4 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            <ul className="list-disc space-y-2 pl-4 text-xs leading-relaxed text-ink-secondary">
               {LIMITATIONS.map((item) => (
                 <li key={item}>{item}</li>
               ))}

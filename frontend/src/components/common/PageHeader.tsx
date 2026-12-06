@@ -8,15 +8,13 @@ export interface PageHeaderProps {
 
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-5">
+      <div className="min-w-0">
+        <h1 className="font-display text-2xl font-medium tracking-tight text-ink sm:text-3xl">
           {title}
-        </h2>
+        </h1>
         {description && (
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
+          <p className="mt-1.5 text-sm text-ink-secondary">{description}</p>
         )}
       </div>
       {actions}

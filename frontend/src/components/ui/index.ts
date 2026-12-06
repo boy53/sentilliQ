@@ -20,7 +20,7 @@ export {
   ModuleConfidenceBar,
   RiskSpectrumBar,
   StatCard,
-} from "./DataVisualizations";
+} from "./Visualizations";
 export type {
   ActivityDayBucket,
   ActivityTimelineChartProps,
@@ -35,7 +35,7 @@ export type {
   RiskSpectrumBarProps,
   StatCardProps,
   StatStatus,
-} from "./DataVisualizations";
+} from "./Visualizations";
 export { ErrorBoundary } from "./ErrorBoundary";
 export type { ErrorBoundaryProps } from "./ErrorBoundary";
 export { EmptyState, ErrorAlert, ErrorState } from "./ErrorState";
