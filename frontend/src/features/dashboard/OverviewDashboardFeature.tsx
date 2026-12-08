@@ -285,6 +285,23 @@ export function OverviewDashboardFeature() {
           }
         }
 
+        if (allRes.items.length < allRes.total) {
+          const statusTotals = await Promise.all(
+            (["completed", "partial", "failed"] as const).map((status) =>
+              listAnalyses(
+                { page: 1, page_size: 1, status },
+                controller.signal,
+              ),
+            ),
+          );
+          if (controller.signal.aborted) {
+            return;
+          }
+          [completedCount, partialCount, failedCount] = statusTotals.map(
+            (result) => result.total,
+          );
+        }
+
         setData({
           total: allRes.total,
           text: textRes.total,

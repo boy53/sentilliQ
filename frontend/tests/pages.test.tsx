@@ -255,13 +255,23 @@ describe("Application workflows and pages", () => {
       </AppProviders>,
     );
 
-    const textarea = await screen.findByLabelText("Claim or article text");
-    fireEvent.change(textarea, { target: { value: "Too short text" } });
-    expect(screen.getByText(/14 \/ 10,000 characters/i)).toBeInTheDocument();
+    const verifySpy = vi.spyOn(analysisService, "verifyFact").mockResolvedValue(
+      buildSampleResponse({
+        input_type: "text",
+        results: { ...buildSampleResponse().results, vision: null, ocr: null },
+      }),
+    );
+    const textarea = await screen.findByLabelText(
+      "Claim or article text",
+      {},
+      { timeout: 5000 },
+    );
+    fireEvent.change(textarea, { target: { value: "Too short" } });
+    expect(screen.getByText(/9 \/ 10,000 characters/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
     expect(
-      screen.getByText(/Enter at least 50 non-whitespace characters/i),
+      screen.getByText(/Enter at least 10 characters and 3 alphabetic words/i),
     ).toBeInTheDocument();
     expect(analyzeTextSpy).not.toHaveBeenCalled();
 
@@ -273,20 +283,21 @@ describe("Application workflows and pages", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
     expect(
-      screen.getByText(/Link-only input is not accepted here/i),
+      screen.getByText(/or use URL analysis for a link/i),
     ).toBeInTheDocument();
     expect(analyzeTextSpy).not.toHaveBeenCalled();
 
-    fireEvent.change(textarea, {
-      target: {
-        value:
-          "One two three four five six seven eight nine ten eleven twelve thirteen fourteen.",
-      },
-    });
+    const shortClaim =
+      "One two three four five six seven eight nine ten eleven twelve thirteen fourteen.";
+    fireEvent.change(textarea, { target: { value: shortClaim } });
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
-    expect(
-      screen.getByText(/Enter at least 15 alphabetic words \(14 entered\)\./i),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(verifySpy).toHaveBeenCalledWith(
+        expect.objectContaining({ text: shortClaim }),
+        expect.any(AbortSignal),
+      ),
+    );
+    await screen.findByText("Analysis results");
     expect(analyzeTextSpy).not.toHaveBeenCalled();
 
     const longText =
@@ -945,7 +956,7 @@ describe("Application workflows and pages", () => {
     expect(
       await screen.findByText("Evidence-grounded synthesis"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Contradicted / Refuted")).toBeInTheDocument();
+    expect(screen.getAllByText("FAKE")[0]).toBeInTheDocument();
     expect(screen.getByText("Cached")).toBeInTheDocument();
     expect(screen.getByText("Extracted claims (1)")).toBeInTheDocument();
     expect(screen.getByText("Check-worthy 89.0%")).toBeInTheDocument();

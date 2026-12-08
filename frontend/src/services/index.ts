@@ -20,6 +20,7 @@ export {
   deleteAnalysis,
   getAnalysis,
   listAnalyses,
+  verifyFact,
 } from "./analysisService";
 export type {
   AnalyzeImageParams,

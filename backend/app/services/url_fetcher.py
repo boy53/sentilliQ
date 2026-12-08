@@ -6,9 +6,12 @@ import ipaddress
 import re
 import socket
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from html import unescape
 from html.parser import HTMLParser
+from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -74,6 +77,8 @@ class FetchedUrlContent:
     extracted_text_chars: int
     images_found: int
     downloaded_images: list[ExtractedArticleImage]
+    image_fetch_timed_out: bool = False
+    page_kind: Literal["article", "webpage"] = "webpage"
 
 
 def _is_forbidden_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -212,6 +217,7 @@ class _ArticleHtmlParser(HTMLParser):
 
         self.title_parts: list[str] = []
         self.og_title: str | None = None
+        self.og_type: str | None = None
         self.meta_images: list[str] = []
         self.article_images: list[str] = []
         self.body_images: list[str] = []
@@ -232,6 +238,8 @@ class _ArticleHtmlParser(HTMLParser):
             if content:
                 if key in {"og:title", "twitter:title"} and not self.og_title:
                     self.og_title = content
+                elif key == "og:type":
+                    self.og_type = content.casefold()
                 elif key in {"og:image", "og:image:url", "og:image:secure_url", "twitter:image"}:
                     self.meta_images.append(urljoin(self._base_url, content))
         elif lower == "img" and self._skip_depth == 0:
@@ -496,17 +504,22 @@ class UrlFetcherService:
                         ),
                     )
 
+                # Website metadata often points to a brand graphic for social sharing.
+                meta_images = [] if parser.og_type == "website" else parser.meta_images
                 candidate_urls = _dedupe_candidate_images(
-                    parser.meta_images + parser.article_images + parser.body_images
+                    meta_images + parser.article_images + parser.body_images
                 )
                 downloaded: list[ExtractedArticleImage] = []
-                if self._max_images_to_inspect > 0:
-                    for img_url in candidate_urls[:6]:
-                        if len(downloaded) >= self._max_images_to_inspect:
-                            break
-                        img = self._try_download_image(client, img_url)
-                        if img is not None:
-                            downloaded.append(img)
+                image_fetch_timed_out = False
+                if self._max_images_to_inspect > 0 and candidate_urls:
+                    image_pool = ThreadPoolExecutor(max_workers=1)
+                    image_future = image_pool.submit(self._download_images, candidate_urls)
+                    try:
+                        downloaded = image_future.result(timeout=min(7.0, self._timeout))
+                    except (FuturesTimeoutError, httpx.TimeoutException):
+                        image_fetch_timed_out = True
+                    finally:
+                        image_pool.shutdown(wait=False, cancel_futures=True)
 
                 return FetchedUrlContent(
                     submitted_url=normalized_url,
@@ -518,6 +531,8 @@ class UrlFetcherService:
                     extracted_text_chars=extracted_chars,
                     images_found=len(candidate_urls),
                     downloaded_images=downloaded,
+                    image_fetch_timed_out=image_fetch_timed_out,
+                    page_kind="article" if parser.og_type == "article" else "webpage",
                 )
         except AppError:
             raise
@@ -535,6 +550,20 @@ class UrlFetcherService:
                 message=f"Could not fetch the target URL ({type(exc).__name__}).",
                 retryable=True,
             ) from exc
+
+    def _download_images(self, candidates: list[str]) -> list[ExtractedArticleImage]:
+        downloaded: list[ExtractedArticleImage] = []
+        with self._build_client() as client:
+            for url in candidates[:6]:
+                filename = urlsplit(url).path.rsplit("/", 1)[-1].casefold()
+                if re.search(r"(?:^|[-_])(?:placeholder|logo)(?:[-_.]|$)", filename):
+                    continue
+                image = self._try_download_image(client, url)
+                if image is not None:
+                    downloaded.append(image)
+                if len(downloaded) >= self._max_images_to_inspect:
+                    break
+        return downloaded
 
     def _try_download_image(
         self, client: httpx.Client, img_url: str
@@ -578,5 +607,7 @@ class UrlFetcherService:
                 width=width,
                 height=height,
             )
-        except Exception:
+        except httpx.TimeoutException:
+            raise
+        except (AppError, httpx.HTTPError, ValueError):
             return None

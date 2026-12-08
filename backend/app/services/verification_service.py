@@ -9,7 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from threading import Lock
@@ -25,10 +25,12 @@ from app.services.rag_retrieval import (
     chunk_extract_passages,
     classify_stance,
     evaluate_claims_and_synthesize,
+    evidence_date_weight,
     extract_prioritized_claims,
     normalize_fact_check_rating,
     rerank_evidence_passages,
 )
+from app.services.reference_evidence import find_reference_passages
 from shared.contracts.nlp import NamedEntity
 from shared.contracts.verification import (
     ClaimBusterClaimScore,
@@ -953,6 +955,8 @@ class EvidenceVerificationService:
         title: str | None = None,
         entities: Sequence[NamedEntity] | None = None,
         source_url: str | None = None,
+        skip_cache: bool = False,
+        single_claim: bool = False,
     ) -> EvidenceVerificationResult:
         """Run concurrent multi-source RAG verification without throwing to callers."""
         started = time.perf_counter()
@@ -960,6 +964,7 @@ class EvidenceVerificationService:
         if not cleaned_text:
             return EvidenceVerificationResult(
                 status="unavailable",
+                verdict="UNCERTAIN",
                 status_reason="No text available for external evidence verification.",
                 processing_ms=0,
                 fact_check=FactCheckSourceResult(
@@ -990,7 +995,9 @@ class EvidenceVerificationService:
             entities=entities,
             source_url=source_url,
         )
-        cached = self._get_cached(cache_key)
+        if single_claim:
+            cache_key += ":claim"
+        cached = None if skip_cache else self._get_cached(cache_key)
         if cached is not None:
             elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
             return cached.model_copy(update={"cache_hit": True, "processing_ms": elapsed_ms})
@@ -998,13 +1005,16 @@ class EvidenceVerificationService:
         local_claims = extract_prioritized_claims(
             cleaned_text, title=title, entities=entities, limit=3
         )
+        if single_claim and len(cleaned_text) <= 1000:
+            local_claims = [(cleaned_text[:1000], local_claims[0][1] if local_claims else 0.5)]
         claim_queries = [claim_text for claim_text, _ in local_claims[:2]]
         news_query, wiki_queries = build_search_queries(
             cleaned_text, title=title, entities=entities
         )
         lead_claim = claim_queries[0] if claim_queries else (title or news_query)
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        pool = ThreadPoolExecutor(max_workers=4)
+        try:
             cb_future = pool.submit(self._run_claimbuster, cleaned_text)
             fc_future = pool.submit(self._run_fact_check, claim_queries)
             news_future = pool.submit(
@@ -1018,11 +1028,35 @@ class EvidenceVerificationService:
                 if self._enable_wikipedia_rag
                 else None
             )
-
-            claimbuster_res = cb_future.result()
-            fact_check_res = fc_future.result()
-            news_res = news_future.result()
-            knowledge_res = wiki_future.result() if wiki_future is not None else None
+            futures = [cb_future, fc_future, news_future]
+            if wiki_future is not None:
+                futures.append(wiki_future)
+            wait(futures, timeout=self._timeout_seconds * 0.70)
+            timeout_reason = "Source lookup exceeded its time budget."
+            claimbuster_res = (
+                cb_future.result()
+                if cb_future.done()
+                else ClaimBusterSourceResult(status="error", status_reason=timeout_reason)
+            )
+            fact_check_res = (
+                fc_future.result()
+                if fc_future.done()
+                else FactCheckSourceResult(status="error", status_reason=timeout_reason)
+            )
+            news_res = (
+                news_future.result()
+                if news_future.done()
+                else NewsVerificationSourceResult(status="error", status_reason=timeout_reason)
+            )
+            knowledge_res = None
+            if wiki_future is not None:
+                knowledge_res = (
+                    wiki_future.result()
+                    if wiki_future.done()
+                    else KnowledgeSourceResult(status="error", status_reason=timeout_reason)
+                )
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
         external_scores = {c.sentence.lower(): c.score for c in claimbuster_res.top_claims}
         prioritized_claims = extract_prioritized_claims(
@@ -1033,7 +1067,9 @@ class EvidenceVerificationService:
             limit=3,
         )
 
-        raw_passages: list[RawCandidatePassage] = []
+        if single_claim and len(cleaned_text) <= 1000:
+            prioritized_claims = local_claims
+        raw_passages = find_reference_passages(prioritized_claims)
         for match in fact_check_res.matches:
             snippet_parts = [f'Claim checked: "{match.claim_text}"']
             if match.textual_rating:
@@ -1112,7 +1148,16 @@ class EvidenceVerificationService:
                         )
                     )
                 else:
-                    updated_articles.append(article)
+                    weight = evidence_date_weight(
+                        lead_claim,
+                        f"{article.title} {article.description or ''}",
+                        article.published_at,
+                    )
+                    updated_articles.append(
+                        article.model_copy(update={"stance_hint": "related"})
+                        if weight < 1.0
+                        else article
+                    )
             news_res = news_res.model_copy(update={"articles": updated_articles})
 
         if knowledge_res is not None and knowledge_res.articles:
@@ -1135,6 +1180,9 @@ class EvidenceVerificationService:
             knowledge_res=knowledge_res,
         )
 
+        if overall_status == "unavailable" and evidence_passages:
+            overall_status = "partial"
+            status_reason = "Evidence was retrieved from the primary-source reference index."
         elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
         result = EvidenceVerificationResult(
             status=overall_status,  # type: ignore[arg-type]
@@ -1142,6 +1190,13 @@ class EvidenceVerificationService:
             processing_ms=elapsed_ms,
             cache_hit=False,
             overall_verdict=overall_verdict,
+            verdict={
+                "supported": "REAL",
+                "refuted": "FAKE",
+                "contested": "SUSPICIOUS",
+                "partially_supported": "UNCERTAIN",
+                "unverified": "UNCERTAIN",
+            }[overall_verdict],
             evidence_confidence=evidence_confidence,
             grounded_summary=grounded_summary,
             fact_check=fact_check_res,
@@ -1151,7 +1206,8 @@ class EvidenceVerificationService:
             claims=claims,
             evidence_passages=evidence_passages,
         )
-        self._put_cached(cache_key, result)
+        if overall_status == "completed" or evidence_confidence is not None:
+            self._put_cached(cache_key, result)
         return result
 
 

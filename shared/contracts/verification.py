@@ -21,7 +21,7 @@ EvidenceVerdict = Literal[
     "refuted",
     "unverified",
 ]
-EvidenceSourceType = Literal["fact_check", "wikipedia", "news"]
+EvidenceSourceType = Literal["fact_check", "wikipedia", "news", "reference"]
 ClaimVerificationStatus = Literal["supported", "contested", "refuted", "unverified"]
 
 
@@ -119,6 +119,7 @@ class EvidencePassage(ContractBaseModel):
     publisher: str | None = Field(default=None, max_length=255)
     published_at: str | None = Field(default=None, max_length=64)
     relevance_score: Score01
+    stance_confidence: Score01 | None = None
     stance: NewsStanceHint = "related"
     matched_claim_index: NonNegativeInt | None = None
     rating: str | None = Field(default=None, max_length=255)
@@ -146,6 +147,7 @@ class EvidenceVerificationResult(ContractBaseModel):
     processing_ms: NonNegativeInt | None = None
     cache_hit: bool = False
     overall_verdict: EvidenceVerdict = "unverified"
+    verdict: Literal["REAL", "FAKE", "SUSPICIOUS", "UNCERTAIN"] | None = None
     evidence_confidence: Score01 | None = None
     grounded_summary: str | None = Field(default=None, max_length=1500)
     fact_check: FactCheckSourceResult
@@ -162,6 +164,7 @@ class UrlExtractionSummary(ContractBaseModel):
     submitted_url: str = Field(min_length=1, max_length=2048)
     final_url: str = Field(min_length=1, max_length=2048)
     page_title: str | None = Field(default=None, max_length=500)
+    page_kind: Literal["article", "webpage"] | None = None
     content_type: str = Field(min_length=1, max_length=200)
     content_length_bytes: NonNegativeInt
     extracted_text_chars: NonNegativeInt

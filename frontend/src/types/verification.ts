@@ -6,7 +6,8 @@ export type NewsStanceHint = "corroborating" | "contradicting" | "related";
 export type EvidenceVerdict =
   "supported" | "partially_supported" | "contested" | "refuted" | "unverified";
 
-export type EvidenceSourceType = "fact_check" | "wikipedia" | "news";
+export type EvidenceSourceType =
+  "fact_check" | "wikipedia" | "news" | "reference";
 
 export type ClaimVerificationStatus =
   "supported" | "contested" | "refuted" | "unverified";
@@ -88,6 +89,7 @@ export interface EvidencePassage {
   published_at: string | null;
   relevance_score: number;
   stance: NewsStanceHint;
+  stance_confidence?: number | null;
   matched_claim_index: number | null;
   rating: string | null;
 }
@@ -110,6 +112,7 @@ export interface EvidenceVerificationResult {
   processing_ms: number | null;
   cache_hit?: boolean;
   overall_verdict?: EvidenceVerdict;
+  verdict?: "REAL" | "FAKE" | "SUSPICIOUS" | "UNCERTAIN" | null;
   evidence_confidence?: number | null;
   grounded_summary?: string | null;
   fact_check: FactCheckSourceResult;
@@ -124,6 +127,7 @@ export interface UrlExtractionSummary {
   submitted_url: string;
   final_url: string;
   page_title: string | null;
+  page_kind?: "article" | "webpage" | null;
   content_type: string;
   content_length_bytes: number;
   extracted_text_chars: number;

@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Clock,
+  SearchCheck,
   FileText,
   Film,
   Globe,
@@ -35,6 +36,13 @@ export const PRIMARY_NAV_ITEMS: readonly NavItemConfig[] = [
     icon: FileText,
     title: "Text analysis",
     subtitle: "Check a claim or article",
+  },
+  {
+    to: "/verify",
+    label: "Verify a claim",
+    icon: SearchCheck,
+    title: "Verify a claim",
+    subtitle: "Check cited evidence",
   },
   {
     to: "/analyze/url",

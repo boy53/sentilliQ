@@ -12,3 +12,15 @@ export function TextAnalysisPage() {
     </div>
   );
 }
+
+export function FactVerifyPage() {
+  return (
+    <div>
+      <PageHeader
+        title="Verify a claim"
+        description="Check a claim using cited evidence and save the report to History."
+      />
+      <TextAnalysisFeature verifyOnly />
+    </div>
+  );
+}

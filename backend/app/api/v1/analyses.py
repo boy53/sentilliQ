@@ -8,6 +8,8 @@ from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 from app.dependencies import AnalysisOrchestratorDep, UploadLimitsDep
 from app.schemas.analysis import (
     AnalysisResponse,
+    FactVerifyRequest,
+    FactVerifyResponse,
     TextAnalysisCreateRequest,
     UrlAnalysisCreateRequest,
 )
@@ -46,6 +48,18 @@ async def analyze_url(
 ) -> AnalysisResponse:
     """Fetch HTML article text & images -> Vision/OCR -> NLP/Geo/Verification -> Fusion."""
     return await orchestrator.analyze_url(payload)
+
+
+@router.post(
+    "/verify",
+    response_model=FactVerifyResponse,
+    summary="Verify a claim against cited evidence and save the report",
+)
+async def verify_fact(
+    payload: FactVerifyRequest,
+    orchestrator: AnalysisOrchestratorDep,
+) -> FactVerifyResponse:
+    return await orchestrator.verify_fact(payload)
 
 
 @router.post(

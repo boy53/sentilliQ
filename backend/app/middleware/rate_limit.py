@@ -26,6 +26,7 @@ class AnalyzeRateLimitMiddleware:
         max_requests: int = 30,
         window_seconds: int = 60,
         protected_prefix: str = "/api/v1/analyze",
+        verification_path: str = "/api/v1/verify",
         request_id_header: str = "X-Request-ID",
         clock: Callable[[], float] | None = None,
     ) -> None:
@@ -33,6 +34,7 @@ class AnalyzeRateLimitMiddleware:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self.protected_prefix = protected_prefix.rstrip("/")
+        self.verification_path = verification_path.rstrip("/")
         self.request_id_header = request_id_header
         self._request_id_header_bytes = request_id_header.lower().encode("latin-1")
         self._clock = clock or time.monotonic
@@ -110,7 +112,9 @@ class AnalyzeRateLimitMiddleware:
 
         method = str(scope.get("method", "")).upper()
         path = str(scope.get("path", ""))
-        if method == "POST" and path.startswith(self.protected_prefix):
+        if method == "POST" and (
+            path.startswith(self.protected_prefix) or path.rstrip("/") == self.verification_path
+        ):
             client_ip = self._resolve_client_ip(scope)
             allowed, retry_after = self._check_and_record(client_ip)
             if not allowed:

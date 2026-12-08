@@ -8,7 +8,9 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from ai.base.fetch import ModelChecksumError
 from shared.contracts.nlp import NamedEntity
@@ -705,7 +707,16 @@ def build_search_queries(
     entities: Sequence[NamedEntity] | None = None,
 ) -> tuple[str, list[str]]:
     """Construct clean news and Wikipedia queries preserving entities and acronyms."""
-    news_terms = extract_surface_query_tokens(text, title=title, entities=entities, max_terms=6)
+    query_text = re.sub(
+        r"\b(?:January|February|March|April|May|June|July|August|September|October|November|"
+        r"December) \d{1,2},? (?:19|20)\d{2}\b",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    news_terms = extract_surface_query_tokens(
+        query_text, title=title, entities=entities, max_terms=7
+    )
     news_query = " ".join(news_terms)
 
     wiki_queries: list[str] = []
@@ -942,6 +953,26 @@ def _jaccard_similarity(left: set[str], right: set[str]) -> float:
     return len(left & right) / len(left | right)
 
 
+_YEAR = re.compile(r"\b(?:18|19|20)\d{2}\b")
+
+
+def evidence_date_weight(claim: str, passage: str, published_at: str | None) -> float:
+    """Keep earlier editions as background when checking a dated recent event."""
+    now = datetime.now(UTC).year
+    claim_years = {int(year) for year in _YEAR.findall(claim)}
+    recent_years = {year for year in claim_years if now - 2 <= year <= now + 2}
+    if not recent_years:
+        return 1.0
+    published_year = _YEAR.match(published_at or "")
+    if published_year and int(published_year[0]) < min(recent_years) - 1:
+        return 0.25
+    passage_years = {int(year) for year in _YEAR.findall(passage)}
+    if passage_years and not passage_years.intersection(recent_years):
+        if max(passage_years) < min(recent_years) - 1 or len(passage_years) == 1:
+            return 0.25
+    return 1.0
+
+
 def rerank_evidence_passages(
     claims: list[tuple[str, float]],
     candidates: Sequence[RawCandidatePassage],
@@ -985,12 +1016,24 @@ def rerank_evidence_passages(
                 0.99,
                 (0.55 * bm25_norm) + (0.24 * coverage) + (0.11 * ent_cov) + prior + claim_weight,
             )
+            if cand.source_type == "reference" and len(q_set & doc_terms) >= 1:
+                combined = max(0.42, combined)
+            if cand.source_type in {"news", "fact_check"}:
+                weight = evidence_date_weight(claims[claim_idx][0], doc_text, cand.published_at)
+                if weight < 1.0:
+                    # Older editions may be displayed after eligible evidence.
+                    combined = min(0.27, max(0.25, combined * 0.40)) if combined >= 0.40 else 0.0
             if combined > best_raw_score:
                 best_raw_score = combined
                 best_claim_idx = claim_idx
 
         best_claim_text = claims[best_claim_idx][0]
-        if cand.explicit_stance is not None:
+        if (
+            cand.source_type in {"news", "fact_check"}
+            and evidence_date_weight(best_claim_text, doc_text, cand.published_at) < 1.0
+        ):
+            stance = "related"
+        elif cand.explicit_stance is not None:
             stance = cand.explicit_stance
         else:
             stance = classify_stance(
@@ -1009,16 +1052,21 @@ def rerank_evidence_passages(
 
     # MMR-style duplicate suppression across high-overlap titles/snippets.
     selected: list[tuple[float, int, NewsStanceHint, RawCandidatePassage]] = []
-    selected_term_sets: list[set[str]] = []
+    selected_term_sets: list[tuple[set[str], str | None]] = []
     for row in scored_rows:
         cand_terms = set(tokenize_terms(f"{row[3].title} {row[3].snippet}"))
-        if any(_jaccard_similarity(cand_terms, prev) >= 0.72 for prev in selected_term_sets):
+        publisher = row[3].publisher
+        if any(
+            _jaccard_similarity(cand_terms, prev) >= (0.72 if publisher == old_pub else 0.90)
+            for prev, old_pub in selected_term_sets
+        ):
             continue
         selected.append(row)
-        selected_term_sets.append(cand_terms)
+        selected_term_sets.append((cand_terms, publisher))
         if len(selected) >= limit:
             break
 
+    stance_confidences: dict[int, float] = {}
     # Refine stance on final non-explicit passages with local NLI cross-encoder when available.
     if nli_classifier is not None and selected:
         try:
@@ -1035,15 +1083,27 @@ def rerank_evidence_passages(
                         if not snippet_clean or snippet_clean == title_clean
                         else f"{title_clean}. {snippet_clean}"
                     )
+                    claim = claims[claim_idx][0]
+                    if (
+                        cand.source_type == "news"
+                        and evidence_date_weight(claim, premise, cand.published_at) < 1.0
+                    ):
+                        continue
+                    shared = set(tokenize_terms(claim)) & set(tokenize_terms(premise))
+                    if len(shared) < 2 and cand.source_type != "reference":
+                        continue
                     nli_indices.append(idx)
-                    nli_pairs.append((premise, claims[claim_idx][0]))
+                    nli_pairs.append((premise, claim))
 
                 if nli_pairs:
                     nli_results = nli_classifier.predict_stance_batch(nli_pairs)
                     if len(nli_results) == len(nli_indices):
                         for pos, nli_score in zip(nli_indices, nli_results, strict=True):
                             rel_score, claim_idx, _old_stance, cand = selected[pos]
+                            strength = getattr(nli_score, "confidence", 0.0)
                             selected[pos] = (rel_score, claim_idx, nli_score.stance, cand)
+                            if nli_score.stance != "related" and strength:
+                                stance_confidences[pos] = strength
         except ModelChecksumError:
             raise
         except Exception as exc:
@@ -1065,12 +1125,45 @@ def rerank_evidence_passages(
                 publisher=cand.publisher[:255] if cand.publisher else None,
                 published_at=cand.published_at[:64] if cand.published_at else None,
                 relevance_score=rel_score,
+                stance_confidence=stance_confidences.get(idx - 1),
                 stance=stance,
                 matched_claim_index=claim_idx,
                 rating=cand.rating[:255] if cand.rating else None,
             )
         )
     return passages
+
+
+def _decisive_confidence(claim: str, passages: Sequence[EvidencePassage]) -> float | None:
+    """Estimate confidence from direct stance strength and independent publishers."""
+    claim_terms = set(tokenize_terms(claim))
+    by_publisher: dict[str, float] = {}
+    for passage in passages:
+        if not passage.url or passage.relevance_score < 0.32:
+            continue
+        host = urlsplit(passage.url).hostname
+        if not host:
+            continue
+        publisher = (passage.publisher or host.removeprefix("www.")).casefold()
+        if passage.source_type == "fact_check":
+            match = re.match(r'Claim checked: "([^"]+)"', passage.snippet)
+            checked_terms = set(tokenize_terms(match[1] if match else passage.title))
+            if (
+                normalize_fact_check_rating(passage.rating) == passage.stance
+                and _jaccard_similarity(claim_terms, checked_terms) >= 0.72
+            ):
+                return round(min(0.95, 0.76 + 0.20 * passage.relevance_score), 4)
+        strength = passage.stance_confidence
+        if passage.source_type == "reference" and strength is not None and strength >= 0.78:
+            return round(min(0.95, 0.50 + 0.45 * strength), 4)
+        if strength is None:
+            strength = passage.relevance_score
+        if strength >= 0.50:
+            by_publisher[publisher] = max(by_publisher.get(publisher, 0.0), strength)
+    strongest = sorted(by_publisher.values(), reverse=True)[:3]
+    if len(strongest) < 2:
+        return None
+    return round(min(0.95, 0.48 + 0.42 * sum(strongest) / len(strongest)), 4)
 
 
 def evaluate_claims_and_synthesize(
@@ -1085,33 +1178,35 @@ def evaluate_claims_and_synthesize(
     refuted_count = 0
     contested_count = 0
     supported_count = 0
+    decisive_scores: list[float] = []
 
     for claim_idx, (claim_text, cw_score) in enumerate(claims):
         linked = [p for p in passages if p.matched_claim_index == claim_idx]
-        if not linked and claim_idx == 0:
-            linked = [p for p in passages if p.relevance_score >= 0.35][:3]
-
         sup = [p for p in linked if p.stance == "corroborating" and p.relevance_score >= 0.32]
-        con = [p for p in linked if p.stance == "contradicting"]
+        con = [p for p in linked if p.stance == "contradicting" and p.relevance_score >= 0.32]
         rel = [p for p in linked if p not in sup and p not in con]
+        support_score = _decisive_confidence(claim_text, sup)
+        refute_score = _decisive_confidence(claim_text, con)
 
-        if con and sup:
+        if support_score is not None and refute_score is not None:
             c_status: ClaimVerificationStatus = "contested"
             contested_count += 1
-        elif con:
+        elif refute_score is not None:
             c_status = "refuted"
             refuted_count += 1
-        elif sup:
+            decisive_scores.append(refute_score)
+        elif support_score is not None:
             c_status = "supported"
             supported_count += 1
+            decisive_scores.append(support_score)
         else:
             c_status = "unverified"
 
-        evidence_ids = [p.id for p in linked[:4]]
+        evidence_ids = list(dict.fromkeys(p.id for p in [*sup[:1], *con[:1], *linked]))[:4]
         refs = ", ".join(f"[{eid}]" for eid in evidence_ids)
         if c_status == "refuted":
             rationale = (
-                f"Contradicted by retrieved evidence ({refs}); no corroborating sources matched."
+                f"Directly contradicted by the strongest cited evidence ({refs})."
                 if refs
                 else "Contradicted by retrieved fact-check/news evidence."
             )
@@ -1121,10 +1216,9 @@ def evaluate_claims_and_synthesize(
                 f"{len(sup)} supporting vs. {len(con)} contradicting."
             )
         elif c_status == "supported":
-            rationale = (
-                f"Corroborated across {len(sup)} retrieved passage(s) ({refs}) with no "
-                "contradicting findings."
-            )
+            rationale = f"Directly supported by the strongest cited evidence ({refs})."
+        elif sup or con:
+            rationale = f"Potential evidence ({refs}) lacks sufficiently strong corroboration."
         elif refs:
             rationale = (
                 f"Retrieved background/related coverage ({refs}), but none directly "
@@ -1168,13 +1262,7 @@ def evaluate_claims_and_synthesize(
             ),
         )
 
-    avg_top_rel = sum(p.relevance_score for p in passages[:3]) / min(3, len(passages))
-    source_diversity = len({p.provider for p in passages})
-    fact_check_bonus = 0.14 if any(p.source_type == "fact_check" for p in passages) else 0.0
-    confidence = round(
-        min(0.95, max(0.18, (0.58 * avg_top_rel) + (0.09 * source_diversity) + fact_check_bonus)),
-        4,
-    )
+    confidence = min(decisive_scores) if overall in {"supported", "refuted"} else None
 
     lead_refs = ", ".join(f"[{p.id}]" for p in passages[:3])
     providers = ", ".join(dict.fromkeys(p.provider for p in passages[:4]))
@@ -1199,5 +1287,11 @@ def evaluate_claims_and_synthesize(
     summary = (
         f"{verdict_phrase} across {len(passages)} ranked passage(s) from {providers} "
         f"({lead_refs}). {lead_note}."
+        + (
+            " Evidence confidence weighs direct stance strength and independent publishers "
+            "or a directly matched fact-check or authoritative reference."
+            if confidence is not None
+            else ""
+        )
     )[:1500]
     return claim_items, overall, confidence, summary

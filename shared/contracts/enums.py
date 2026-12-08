@@ -127,6 +127,7 @@ class ModalityName(StrEnum):
     """Analytical sub-modules tracked by multimodal fusion."""
 
     NLP = "nlp"
+    VERIFICATION = "verification"
     VISION = "vision"
     OCR = "ocr"
     GEOLOCATION = "geolocation"

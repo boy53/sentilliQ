@@ -13,7 +13,7 @@ import {
   LoadingState,
 } from "../../components/ui";
 import { useAnalysisSession } from "../../hooks";
-import { analyzeText } from "../../services";
+import { analyzeText, verifyFact } from "../../services";
 import type { AnalysisResponse } from "../../types";
 import {
   MAX_SOURCE_CONTEXT_CHARS,
@@ -23,6 +23,7 @@ import {
   countAlphabeticTokens,
   isRequestCanceled,
   normalizeApiError,
+  validateSourceContext,
   validateTextSubmission,
   type NormalizedApiError,
 } from "../../utils";
@@ -44,7 +45,15 @@ function resolveErrorAlertTitle(
   return fallbackTitle;
 }
 
-export function TextAnalysisFeature() {
+const MIN_CLAIM_CHARS = 10;
+const MIN_CLAIM_WORDS = 3;
+const MAX_CLAIM_CHARS = 5_000;
+
+export function TextAnalysisFeature({
+  verifyOnly = false,
+}: {
+  verifyOnly?: boolean;
+}) {
   const { recordAnalysis } = useAnalysisSession();
   const [text, setText] = useState("");
   const [sourceContext, setSourceContext] = useState("");
@@ -63,14 +72,29 @@ export function TextAnalysisFeature() {
 
   const trimmedLength = text.trim().length;
   const wordCount = countAlphabeticTokens(text);
-  const isOverLimit = trimmedLength > MAX_TEXT_CHARS;
+  const useEvidenceCheck =
+    verifyOnly ||
+    trimmedLength < MIN_TEXT_CHARS ||
+    wordCount < MIN_NLP_ALPHA_TOKENS;
+  const maxLength = verifyOnly ? MAX_CLAIM_CHARS : MAX_TEXT_CHARS;
+  const isOverLimit = trimmedLength > maxLength;
   const isBelowMinimum =
     trimmedLength > 0 &&
-    (trimmedLength < MIN_TEXT_CHARS || wordCount < MIN_NLP_ALPHA_TOKENS);
+    (trimmedLength < MIN_CLAIM_CHARS || wordCount < MIN_CLAIM_WORDS);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const validation = validateTextSubmission(text, sourceContext);
+    let validation = useEvidenceCheck
+      ? validateSourceContext(sourceContext)
+      : validateTextSubmission(text, sourceContext);
+    if (useEvidenceCheck && (!trimmedLength || isBelowMinimum)) {
+      validation = trimmedLength
+        ? "Enter at least 10 characters and 3 alphabetic words, or use URL analysis for a link."
+        : "Enter text to analyze.";
+    } else if (isOverLimit) {
+      validation =
+        "Text exceeds the " + maxLength.toLocaleString() + " character limit.";
+    }
     if (validation) {
       setValidationError(validation);
       return;
@@ -86,7 +110,8 @@ export function TextAnalysisFeature() {
     abortRef.current = controller;
 
     try {
-      const response = await analyzeText(
+      const submit = useEvidenceCheck ? verifyFact : analyzeText;
+      const response = await submit(
         {
           text: text.trim(),
           source_context: sourceContext.trim() || null,
@@ -125,11 +150,13 @@ export function TextAnalysisFeature() {
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>Submit text</CardTitle>
+            <CardTitle>
+              {verifyOnly ? "Submit a claim" : "Submit text"}
+            </CardTitle>
             <CardDescription>
-              English text with at least {MIN_TEXT_CHARS} characters and{" "}
-              {MIN_NLP_ALPHA_TOKENS} alphabetic words (max{" "}
-              {MAX_TEXT_CHARS.toLocaleString()} characters).
+              {verifyOnly
+                ? "Check an English claim against cited external evidence."
+                : "Short claims are checked against cited evidence. Longer text also runs the text classifier."}
             </CardDescription>
           </div>
         </CardHeader>
@@ -172,7 +199,7 @@ export function TextAnalysisFeature() {
                 </span>
                 <span className="font-mono tabular-nums text-ink-muted">
                   {wordCount} {wordCount === 1 ? "word" : "words"} · min{" "}
-                  {MIN_NLP_ALPHA_TOKENS}
+                  {MIN_CLAIM_WORDS}
                 </span>
               </div>
             </div>
@@ -237,7 +264,7 @@ export function TextAnalysisFeature() {
                 isLoading={submitting}
                 leftIcon={<FileText className="h-4 w-4" aria-hidden="true" />}
               >
-                Analyze text
+                {verifyOnly ? "Verify claim" : "Analyze text"}
               </Button>
 
               {submitting ? (
@@ -266,7 +293,9 @@ export function TextAnalysisFeature() {
 
       {submitting && (
         <LoadingState
-          title="Analyzing text"
+          title={
+            useEvidenceCheck ? "Checking cited evidence" : "Analyzing text"
+          }
           description="This usually takes a few seconds."
         />
       )}

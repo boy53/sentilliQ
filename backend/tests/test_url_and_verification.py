@@ -403,11 +403,13 @@ def test_verification_service_graceful_missing_keys_toggles_and_mocked_apis() ->
     assert live_res.news_coverage.articles[0].stance_hint == "contradicting"
     assert live_res.news_coverage.articles[1].stance_hint == "corroborating"
     assert live_res.news_coverage.articles[2].stance_hint == "contradicting"
-    assert live_res.overall_verdict == "contested"
+    assert live_res.overall_verdict == "unverified"
     assert live_res.evidence_passages
     assert live_res.evidence_passages[0].id == "E1"
     assert live_res.grounded_summary is not None
-    assert live_res.claims and live_res.claims[0].status == "contested"
+    assert live_res.claims and live_res.claims[0].status == "unverified"
+    assert live_res.claims[0].supporting_count > 0
+    assert live_res.claims[0].contradicting_count > 0
 
     # 3. Error isolation + toggle disabling without leaking secrets
     def _error_handler(request: httpx.Request) -> httpx.Response:
@@ -452,6 +454,8 @@ def test_analyze_url_endpoint_end_to_end_persistence_errors_and_cache(tmp_path: 
     jpeg_bytes = _make_jpeg_bytes()
 
     def _page_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/slow":
+            raise httpx.ReadTimeout("page read timed out")
         if request.url.path == "/non-html":
             return httpx.Response(
                 200,
@@ -616,6 +620,28 @@ def test_analyze_url_endpoint_end_to_end_persistence_errors_and_cache(tmp_path: 
             assert cached_resp.status_code == 200
             assert cached_resp.json()["cached"] is True
             assert cached_resp.json()["analysis_id"] == str(aid)
+            # Claim checks use the same persisted history and result detail as text analysis.
+            verified = client.post(
+                "/api/v1/verify",
+                json={"claim": "Geneva downtown bridge closed permanently"},
+            )
+            assert verified.status_code == 200, verified.text
+            proof = verified.json()
+            assert proof["verification"]["overall_verdict"] == "refuted"
+            assert proof["verification"]["verdict"] == "FAKE"
+            assert proof["verification"]["evidence_confidence"] > 0.75
+            verify_id = proof["analysis"]["analysis_id"]
+            history = client.get("/api/v1/analyses?input_type=text").json()
+            assert history["total"] == 1
+            assert history["items"][0]["analysis_id"] == verify_id
+            assert client.get(f"/api/v1/analyses/{verify_id}").json() == proof["analysis"]
+
+            timed_out = client.post(
+                "/api/v1/analyze/url", json={"url": "https://article.example/slow"}
+            )
+            assert timed_out.status_code == 200, timed_out.text
+            assert timed_out.json()["status"] == "partial"
+            assert timed_out.json()["error"]["code"] == ErrorCode.INFERENCE_TIMEOUT.value
     finally:
         dispose_engine()
 
@@ -727,7 +753,9 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
     assert first.news_coverage.status == "available"
     assert first.news_coverage.provider == "google_news_rss"
     assert first.news_coverage.articles[0].source_name == "Reuters Example"
-    assert first.overall_verdict == "refuted"
+    # A generic operations headline and a bridge description cannot refute
+    # a dated report of a collapse by themselves.
+    assert first.overall_verdict == "unverified"
     assert first.evidence_passages and first.evidence_passages[0].id == "E1"
     assert first.grounded_summary is not None and "[E1]" in first.grounded_summary
     assert any("Live RAG verification" in line for line in build_verification_key_findings(first))
@@ -965,3 +993,34 @@ def test_rag_nli_stance_refinement_fallback_and_registry_wiring(tmp_path: Path) 
         )
         is None
     )
+
+
+def test_prior_award_edition_cannot_supply_a_contradicting_stance() -> None:
+    from datetime import UTC, datetime
+
+    from app.services.rag_retrieval import RawCandidatePassage, rerank_evidence_passages
+
+    year = datetime.now(UTC).year
+    claim = f"The {year} festival awards were announced in December with River leading."
+    current = RawCandidatePassage(
+        source_type="news",
+        provider="News",
+        title=f"{year} festival awards announced in December with River leading",
+        snippet="River led the festival awards this year.",
+        url="https://current.example/awards",
+        publisher="Current coverage",
+        published_at=f"{year}-12-03",
+    )
+    previous = RawCandidatePassage(
+        source_type="news",
+        provider="News",
+        title=f"River did not lead the festival awards announced in December {year - 5}",
+        snippet=claim,
+        url="https://archive.example/awards",
+        publisher="Archive",
+        published_at=f"{year - 5}-12-03",
+        explicit_stance="contradicting",
+    )
+    ranked = rerank_evidence_passages([(claim, 0.9)], [previous, current])
+    assert ranked[0].url == current.url
+    assert all(p.stance == "related" for p in ranked if p.url == previous.url)

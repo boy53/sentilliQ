@@ -69,6 +69,23 @@ export async function analyzeText(
   return data;
 }
 
+export async function verifyFact(
+  payload: AnalyzeTextPayload,
+  signal?: AbortSignal,
+): Promise<AnalysisResponse> {
+  const { data } = await httpClient.post<{ analysis: AnalysisResponse }>(
+    "/verify",
+    {
+      schema_version: payload.schema_version ?? SCHEMA_VERSION,
+      claim: payload.text.trim(),
+      source_context: payload.source_context ?? null,
+      skip_cache: payload.skip_cache ?? false,
+    },
+    { signal, timeout: API_TIMEOUTS.TEXT_ANALYSIS },
+  );
+  return data.analysis;
+}
+
 export async function analyzeUrl(
   payload: AnalyzeUrlPayload,
   signal?: AbortSignal,

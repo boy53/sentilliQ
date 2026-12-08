@@ -21,6 +21,10 @@ const TextAnalysisPage = lazyPage(
   () => import("../pages/TextAnalysisPage"),
   "TextAnalysisPage",
 );
+const FactVerifyPage = lazyPage(
+  () => import("../pages/TextAnalysisPage"),
+  "FactVerifyPage",
+);
 const UrlAnalysisPage = lazyPage(
   () => import("../pages/UrlAnalysisPage"),
   "UrlAnalysisPage",
@@ -74,6 +78,10 @@ export function AppRoutes() {
         <Route
           path="/analyze/text"
           element={<RouteElement component={TextAnalysisPage} />}
+        />
+        <Route
+          path="/verify"
+          element={<RouteElement component={FactVerifyPage} />}
         />
         <Route
           path="/analyze/url"

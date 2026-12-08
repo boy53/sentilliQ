@@ -15,6 +15,7 @@ from app.services import (
     HealthService,
     UrlFetcherService,
 )
+from app.services.rag_retrieval import NLIStancePredictorProtocol
 from shared.interfaces import (
     FusionServiceProtocol,
     GeolocationServiceProtocol,
@@ -31,7 +32,7 @@ _cached_ocr: tuple[str, OCRServiceProtocol] | None = None
 _cached_geo: tuple[tuple[str, str, float, bool], GeolocationServiceProtocol] | None = None
 _cached_fusion: FusionServiceProtocol | None = None
 _cached_sampler: VideoFrameSamplerProtocol | None = None
-_cached_nli_stance: tuple[tuple[str, int | None], object] | None = None
+_cached_nli_stance: tuple[tuple[str, int | None], NLIStancePredictorProtocol | None] | None = None
 _cached_verification: tuple[tuple[object, ...], EvidenceVerificationService] | None = None
 
 
@@ -159,7 +160,7 @@ def get_url_fetcher_service(settings: SettingsDep) -> UrlFetcherService:
     )
 
 
-def get_nli_stance_classifier(settings: SettingsDep) -> object | None:
+def get_nli_stance_classifier(settings: SettingsDep) -> NLIStancePredictorProtocol | None:
     """Lazily initialize the optional local NLI cross-encoder when registered."""
     global _cached_nli_stance
     if not settings.enable_nli_stance_verification:
@@ -175,11 +176,12 @@ def get_nli_stance_classifier(settings: SettingsDep) -> object | None:
 
         registry = ModelRegistry.load(reg_path)
         entry = registry.get("verification_nli")
-        instance: object | None = None
+        instance = None
         if entry is not None:
             instance = TransformersNLIStanceClassifier(
                 model_dir=registry.resolve_path(entry),
                 expected_sha256=entry.weights_sha256,
+                max_length=256,
             )
         _cached_nli_stance = (key, instance)
         return instance
@@ -238,7 +240,7 @@ def get_verification_service(settings: SettingsDep) -> EvidenceVerificationServi
             enable_open_news_rag=open_news_enabled,
             cache_ttl_seconds=settings.verification_cache_ttl_seconds,
             cache_max_entries=settings.verification_cache_max_entries,
-            nli_classifier=nli_classifier,  # type: ignore[arg-type]
+            nli_classifier=nli_classifier,
         )
         _cached_verification = (cache_key, instance)
         return instance
@@ -310,6 +312,18 @@ def warm_up_services(settings: Settings) -> None:
         steps.append(("nlp", "warmed"))
     except Exception as exc:
         log.warning("NLP warmup skipped/failed.", extra={"error_type": type(exc).__name__})
+
+    try:
+        stance = get_nli_stance_classifier(settings)
+        if stance is not None and stance.is_available():
+            stance.predict_stance_batch(
+                [("The meeting is on Monday.", "The meeting is on Monday.")]
+            )
+            steps.append(("verification_nli", "warmed"))
+    except Exception as exc:
+        log.warning(
+            "Evidence model warmup skipped/failed.", extra={"error_type": type(exc).__name__}
+        )
 
     try:
         vision = get_vision_service(settings)
