@@ -29,6 +29,7 @@ export function AnalysisSessionProvider({ children }: { children: ReactNode }) {
       prev.filter((item) => item.analysis_id !== analysisId),
     );
   }, []);
+  const clearAnalysisSession = useCallback(() => setRecentResponses([]), []);
 
   const value = useMemo(
     () => ({
@@ -37,8 +38,15 @@ export function AnalysisSessionProvider({ children }: { children: ReactNode }) {
       recordAnalysis,
       getCachedAnalysis,
       removeCachedAnalysis,
+      clearAnalysisSession,
     }),
-    [recentResponses, recordAnalysis, getCachedAnalysis, removeCachedAnalysis],
+    [
+      recentResponses,
+      recordAnalysis,
+      getCachedAnalysis,
+      removeCachedAnalysis,
+      clearAnalysisSession,
+    ],
   );
 
   return (

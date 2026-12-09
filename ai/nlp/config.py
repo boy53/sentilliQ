@@ -25,6 +25,7 @@ class NLPConfig(ContractBaseModel):
         default_factory=lambda: REPO_ROOT / "model_artifacts" / "registry.yaml"
     )
     credibility_role: str = "nlp_credibility"
+    require_commercial_classifiers: bool = False
     media_bias_role: str = "nlp_media_bias"
     loaded_language_role: str = "nlp_loaded_language"
     ner_role: str = "nlp_ner"

@@ -76,3 +76,16 @@ def test_video_validation_rejects_oversize_over_duration_mismatch_and_corrupt(
     corrupt_mp4.write_bytes(b"\x00\x00\x00\x1cftypisom" + b"\x00" * 64)
     with pytest.raises(CorruptMediaError):
         validate_and_probe_video(corrupt_mp4)
+
+
+def test_video_default_duration_limit_and_adaptive_sampling(tmp_path: Path) -> None:
+    """Default duration cap supports up to 300s and adaptive sampling spans long clips."""
+    assert VisionConfig().max_video_duration_seconds == 300.0
+
+    mp4_path = make_synthetic_mp4(tmp_path / "span.mp4", num_frames=24, fps=4.0)
+    cfg = VisionConfig(video_sample_fps=1.0, max_video_keyframes=3)
+    result = extract_video_keyframes(mp4_path, config=cfg)
+
+    assert len(result.frames) <= 3
+    assert len(result.frames) >= 2
+    assert result.frames[-1].timestamp_seconds > 2.5

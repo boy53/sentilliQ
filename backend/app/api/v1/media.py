@@ -3,11 +3,12 @@
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
 from app.core.exceptions import NotFoundError
 from app.db.session import session_scope
+from app.dependencies.access import bind_analysis_access
 from app.dependencies.settings import SettingsDep
 from app.repositories import AnalysisRepository
 
@@ -30,7 +31,11 @@ def _has_png_magic(path: Path) -> bool:
         return False
 
 
-@router.get("/ela/{raw_analysis_id}.png", include_in_schema=False)
+@router.get(
+    "/ela/{raw_analysis_id}.png",
+    include_in_schema=False,
+    dependencies=[Depends(bind_analysis_access)],
+)
 def get_ela_heatmap(
     raw_analysis_id: str,
     settings: SettingsDep,
@@ -63,7 +68,7 @@ def get_ela_heatmap(
         media_type="image/png",
         headers={
             "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=3600",
+            "Cache-Control": "private, no-store",
         },
     )
 

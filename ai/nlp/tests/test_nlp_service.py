@@ -139,6 +139,61 @@ def test_high_confidence_fake_emits_evidence_spans_and_disclaimer(ruler_extracto
     assert any("SHOCKING" in span.text for span in result.evidence_spans)
 
 
+def test_main_and_occlusion_predictions_share_one_batch() -> None:
+    """The main prediction and explanation variants use one classifier call."""
+    card = _make_cred_card()
+
+    def probs_fn(text: str) -> list[float]:
+        return [0.08, 0.92] if "SHOCKING" in text else [0.65, 0.35]
+
+    stub = StubClassifier(card, probs_fn=probs_fn)
+    service = NLPService(
+        NLPConfig(ner_model_fallback=None),
+        credibility_classifier=stub,
+    )
+    result = service.analyze(
+        user_text=(
+            "Officials in Geneva published standard monthly statistics on Tuesday morning. "
+            "SHOCKING secret plot exposed across Paris and London immediately without evidence!"
+        )
+    )
+
+    assert len(stub.calls) == 1
+    assert len(stub.calls[0]) == 3
+    assert any("SHOCKING" in span.text for span in result.evidence_spans)
+
+
+def test_explanation_batch_failure_falls_back_to_main_prediction() -> None:
+    """An explanation-only batch failure does not make the main credibility result fail."""
+    card = _make_cred_card()
+
+    class ExplanationBatchFailure(StubClassifier):
+        def predict_proba(self, texts):
+            if len(texts) > 1:
+                self.calls.append(list(texts))
+                raise RuntimeError("batch unavailable")
+            return super().predict_proba(texts)
+
+    stub = ExplanationBatchFailure(
+        card,
+        probs_fn=lambda _text: [0.08, 0.92],
+    )
+    service = NLPService(
+        NLPConfig(ner_model_fallback=None),
+        credibility_classifier=stub,
+    )
+    result = service.analyze(
+        user_text=(
+            "Officials in Geneva published standard monthly statistics on Tuesday morning. "
+            "SHOCKING secret plot exposed across Paris and London immediately without evidence!"
+        )
+    )
+
+    assert result.status == ModuleStatus.SUCCESS
+    assert result.verdict == "potentially_fake"
+    assert "explanation_generation_failed" in result.warnings
+
+
 def test_classifier_runtime_error_isolated_as_failure_status(ruler_extractor) -> None:
     """Unexpected classifier exceptions map to ModuleStatus.FAILURE and INFERENCE_FAILURE."""
     stub = StubClassifier(_make_cred_card(), raise_exc=RuntimeError("boom"))

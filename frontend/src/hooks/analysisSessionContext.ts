@@ -7,6 +7,7 @@ export interface AnalysisSessionContextValue {
   recordAnalysis: (response: AnalysisResponse) => void;
   getCachedAnalysis: (analysisId: string) => AnalysisResponse | undefined;
   removeCachedAnalysis: (analysisId: string) => void;
+  clearAnalysisSession?: () => void;
 }
 
 export const AnalysisSessionContext =

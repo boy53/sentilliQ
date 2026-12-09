@@ -3,6 +3,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../src/App";
 import { AppProviders } from "../src/app/providers";
+import { BaseMapViewport } from "../src/components/map/BaseMapViewport";
+import { clusterMapLocations } from "../src/components/map/mapClustering";
 import * as analysisService from "../src/services/analysisService";
 import * as healthService from "../src/services/healthService";
 import {
@@ -176,10 +178,7 @@ describe("Leaflet geographical map and analysis history features", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={[`/map?analysisId=${reportId}`]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={[`/map?analysisId=${reportId}`]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -191,6 +190,9 @@ describe("Leaflet geographical map and analysis history features", () => {
       },
       { timeout: 5000 },
     );
+
+    const renderedPins = document.querySelectorAll(".sentilliq-map-pin svg");
+    expect(renderedPins.length).toBe(2);
 
     // Mandatory disclaimer explaining markers represent mentioned/metadata locations
     expect(
@@ -255,10 +257,7 @@ describe("Leaflet geographical map and analysis history features", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={[`/map?analysisId=${emptyGeoId}`]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={[`/map?analysisId=${emptyGeoId}`]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -344,10 +343,7 @@ describe("Leaflet geographical map and analysis history features", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/history"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/history"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -399,5 +395,71 @@ describe("Leaflet geographical map and analysis history features", () => {
       expect(screen.getByText("No matching analyses")).toBeInTheDocument();
     });
     expect(listSpy).toHaveBeenCalled();
+  });
+
+  it("clusters co-located map locations while preserving distant markers", () => {
+    const nearbyAndDistant = [
+      {
+        surface_form: "Geneva",
+        resolved_name: "Geneva, Switzerland",
+        entity_type: "GPE" as const,
+        provenance: "user_text" as const,
+        latitude: 46.2044,
+        longitude: 6.1432,
+        country_code: "CH",
+        admin_level: "city",
+        provider: "geonamescache" as const,
+        confidence: 0.94,
+        context_snippet: "Geneva station",
+        ambiguity_note: null,
+      },
+      {
+        surface_form: "Carouge",
+        resolved_name: "Carouge, Geneva, Switzerland",
+        entity_type: "GPE" as const,
+        provenance: "ocr_text" as const,
+        latitude: 46.1822,
+        longitude: 6.1391,
+        country_code: "CH",
+        admin_level: "city",
+        provider: "nominatim" as const,
+        confidence: 0.82,
+        context_snippet: "Carouge tram stop",
+        ambiguity_note: null,
+      },
+      {
+        surface_form: "Zurich",
+        resolved_name: "Zurich, Switzerland",
+        entity_type: "GPE" as const,
+        provenance: "user_text" as const,
+        latitude: 47.3769,
+        longitude: 8.5417,
+        country_code: "CH",
+        admin_level: "city",
+        provider: "geonamescache" as const,
+        confidence: 0.96,
+        context_snippet: "Zurich main hub",
+        ambiguity_note: null,
+      },
+    ];
+
+    const clusters = clusterMapLocations(nearbyAndDistant);
+    expect(clusters).toHaveLength(2);
+    expect(clusters[0].indices).toEqual([0, 1]);
+    expect(clusters[1].indices).toEqual([2]);
+
+    render(
+      <MemoryRouter>
+        <BaseMapViewport locations={nearbyAndDistant} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("3 locations · 2 clusters")).toBeInTheDocument();
+    const pins = Array.from(document.querySelectorAll(".sentilliq-map-pin"));
+    expect(pins.length).toBe(2);
+    expect(pins[0].textContent).toContain("2");
+
+    fireEvent.click(screen.getByRole("button", { name: /Fit all pins/i }));
+    expect(screen.getByText("3 locations · 2 clusters")).toBeInTheDocument();
   });
 });

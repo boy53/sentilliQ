@@ -13,7 +13,7 @@ if (-not (Test-Path $VenvPython)) {
 $env:PYTHONPATH = $RepoRoot
 Push-Location $BackendDir
 try {
-    & $VenvPython -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+    & $VenvPython -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --no-access-log
 } finally {
     Pop-Location
 }

@@ -44,6 +44,8 @@ datasets/raw/*
 !datasets/raw/.gitkeep
 datasets/processed/*
 !datasets/processed/.gitkeep
+datasets/benchmarks/*
+!datasets/benchmarks/.gitkeep
 model_artifacts/**/*.pt
 model_artifacts/**/*.pth
 model_artifacts/**/*.onnx

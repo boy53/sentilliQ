@@ -96,6 +96,55 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[UUID] = mapped_column(sa.Uuid(), primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(sa.String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(sa.String(128))
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+
+    id: Mapped[UUID] = mapped_column(sa.Uuid(), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(sa.String(120))
+
+
+class WorkspaceMembership(Base):
+    __tablename__ = "workspace_memberships"
+    __table_args__ = (
+        sa.CheckConstraint("role IN ('owner', 'admin', 'analyst', 'viewer')", name="role_allowed"),
+        Index("ix_workspace_memberships_account_id", "account_id"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(sa.ForeignKey("workspaces.id"), primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(sa.ForeignKey("accounts.id"), primary_key=True)
+    role: Mapped[str] = mapped_column(sa.String(16))
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    __table_args__ = (Index("ix_login_sessions_account_id", "account_id"),)
+
+    token_hash: Mapped[str] = mapped_column(sa.String(64), primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(sa.ForeignKey("accounts.id"))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
+class AccessAudit(Base):
+    __tablename__ = "access_audit"
+    __table_args__ = (Index("ix_access_audit_workspace_created", "workspace_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(sa.Uuid(), primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID | None] = mapped_column(sa.Uuid())
+    actor_id: Mapped[UUID | None] = mapped_column(sa.Uuid())
+    target_id: Mapped[UUID | None] = mapped_column(sa.Uuid())
+    action: Mapped[str] = mapped_column(sa.String(48))
+    request_id: Mapped[str | None] = mapped_column(sa.String(128))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
 class Analysis(Base):
     """Top-level multimodal analysis job, verdict summary, and JSONB report payload."""
 
@@ -134,6 +183,7 @@ class Analysis(Base):
         Index("ix_analyses_status_created_at", "status", "created_at"),
         Index("ix_analyses_input_type_created_at", "input_type", "created_at"),
         Index("ix_analyses_risk_tier_created_at", "risk_tier", "created_at"),
+        Index("ix_analyses_access_scope_created_at", "access_scope", "created_at"),
         Index(
             "ix_analyses_sha256_input_type_status",
             "content_sha256",
@@ -143,6 +193,7 @@ class Analysis(Base):
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    access_scope: Mapped[str | None] = mapped_column(String(80), nullable=True)
     schema_version: Mapped[str] = mapped_column(String(16), nullable=False, default=SCHEMA_VERSION)
     input_type: Mapped[InputType] = mapped_column(_str_enum_type(InputType, 32), nullable=False)
     status: Mapped[AnalysisStatus] = mapped_column(

@@ -1,0 +1,23 @@
+{
+  "model_id": "nli-deberta-v3-base-mnli-fever-anli",
+  "version": "1.0.0",
+  "task": "nli_stance",
+  "base_model": "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli",
+  "is_task_finetuned": true,
+  "labels": [
+    "entailment",
+    "neutral",
+    "contradiction"
+  ],
+  "max_length": 256,
+  "calibrated": false,
+  "is_baseline": false,
+  "training_datasets": [
+    "MultiNLI",
+    "FEVER-NLI",
+    "ANLI (R1/R2/R3)"
+  ],
+  "license": "MIT (MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli)",
+  "source_url": "https://huggingface.co/MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli",
+  "created_at": "2026-12-09T10:40:00Z"
+}

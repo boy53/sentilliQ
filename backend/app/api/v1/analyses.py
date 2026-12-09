@@ -1,25 +1,42 @@
 """FastAPI v1 routes for text/image/video analysis and history management."""
 
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 
-from app.dependencies import AnalysisOrchestratorDep, UploadLimitsDep
+from ai.nlp.preprocessing.text import count_alphabetic_tokens, normalize_text
+from app.core.exceptions import InferenceTimeoutError, TextLengthValidationError
+from app.dependencies import (
+    AnalysisOrchestratorDep,
+    GeolocationServiceDep,
+    SettingsDep,
+    UploadLimitsDep,
+    VerificationServiceDep,
+)
+from app.dependencies.access import bind_analysis_access, require_verification_access
 from app.schemas.analysis import (
     AnalysisResponse,
+    FactVerifyRequest,
+    FactVerifyResponse,
     TextAnalysisCreateRequest,
     UrlAnalysisCreateRequest,
 )
+from app.schemas.errors import ErrorCode
 from app.schemas.history import AnalysisHistory, AnalysisHistoryQuery
+from app.services.verification_service import build_proof_markdown
 from app.utils.uploads import (
     read_upload_with_limit,
+    reject_null_bytes,
     sanitize_upload_filename,
     validate_content_type,
 )
 from shared.contracts.enums import AnalysisStatus, InputType, RiskTier
+from shared.contracts.geolocation import GeolocationResult
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(bind_analysis_access)])
+verification_router = APIRouter(dependencies=[Depends(require_verification_access)])
 
 
 @router.post(
@@ -46,6 +63,70 @@ async def analyze_url(
 ) -> AnalysisResponse:
     """Fetch HTML article text & images -> Vision/OCR -> NLP/Geo/Verification -> Fusion."""
     return await orchestrator.analyze_url(payload)
+
+
+@verification_router.post(
+    "/verify",
+    response_model=FactVerifyResponse,
+    summary="Investigate a claim and return cited evidence",
+)
+async def verify_fact(
+    payload: FactVerifyRequest,
+    verification_service: VerificationServiceDep,
+    geolocation_service: GeolocationServiceDep,
+    settings: SettingsDep,
+) -> FactVerifyResponse:
+    """Retrieve live evidence and return a cited report for the submitted claim."""
+    reject_null_bytes(payload.claim, field_name="claim")
+    cleaned = payload.claim.strip()
+    alpha_tokens = count_alphabetic_tokens(normalize_text(cleaned))
+    if len(cleaned) < 10 or alpha_tokens < 3:
+        raise TextLengthValidationError(
+            error_code=ErrorCode.TEXT_TOO_SHORT,
+            message=(
+                f"Submitted fact has {len(cleaned)} characters and {alpha_tokens} alphabetic "
+                "words. Enter at least 10 characters and 3 alphabetic words to verify."
+            ),
+        )
+    cleaned_title = payload.title.strip() if payload.title else None
+    if cleaned_title == "":
+        cleaned_title = None
+    geo_input = f"{cleaned_title}. {cleaned}" if cleaned_title else cleaned
+
+    async def _run_verify_geolocation() -> GeolocationResult | None:
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(geolocation_service.analyze, user_text=geo_input),
+                timeout=min(settings.module_timeout_seconds, 15.0),
+            )
+        except Exception:
+            return None
+
+    geo_task = asyncio.create_task(_run_verify_geolocation())
+    try:
+        verification = await asyncio.wait_for(
+            asyncio.to_thread(
+                verification_service.verify,
+                text=cleaned,
+                title=cleaned_title,
+                include_title_as_claim=False,
+                skip_cache=payload.skip_cache,
+            ),
+            timeout=settings.verification_timeout_seconds,
+        )
+    except TimeoutError as exc:
+        geo_task.cancel()
+        raise InferenceTimeoutError(
+            message="Live fact verification exceeded the configured timeout."
+        ) from exc
+
+    geolocation = await geo_task
+    return FactVerifyResponse(
+        claim=cleaned,
+        verification=verification,
+        proof_markdown=build_proof_markdown(cleaned, verification),
+        geolocation=geolocation,
+    )
 
 
 @router.post(
@@ -92,7 +173,7 @@ async def analyze_image(
 @router.post(
     "/analyze/video",
     response_model=AnalysisResponse,
-    summary="Analyze short uploaded video clip (<= 60s)",
+    summary="Analyze uploaded video clip (<= 300s)",
 )
 async def analyze_video(
     orchestrator: AnalysisOrchestratorDep,

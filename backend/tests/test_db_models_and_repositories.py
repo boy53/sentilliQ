@@ -58,14 +58,26 @@ def db_settings(tmp_path: Path) -> Generator[Settings, None, None]:
         dispose_engine()
 
 
-def test_schema_contains_expected_tables_no_auth_and_no_binary_blobs() -> None:
-    """Metadata defines the 4 domain tables, zero auth tables, and zero binary BLOB columns."""
+def test_schema_contains_expected_tables_and_no_binary_blobs() -> None:
+    """Metadata defines the application tables and keeps binary media outside the database."""
     table_names = set(Base.metadata.tables.keys())
     assert table_names == {
         "analyses",
         "module_results",
         "extracted_locations",
         "uploaded_file_metadata",
+        "accounts",
+        "workspaces",
+        "workspace_memberships",
+        "login_sessions",
+        "access_audit",
+        "information_sources",
+        "ingestion_runs",
+        "intelligence_events",
+        "ingested_reports",
+        "event_timeline_entries",
+        "watch_rules",
+        "intelligence_alerts",
     }
 
     for table in Base.metadata.tables.values():

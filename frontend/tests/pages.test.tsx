@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppRoutes } from "../src/App";
@@ -230,6 +236,57 @@ describe("Application workflows and pages", () => {
     vi.restoreAllMocks();
   });
 
+  it("switches analysis tools on one page and keeps text drafts", async () => {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/analyze"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const tabs = await screen.findByRole(
+      "tablist",
+      { name: "Analysis type" },
+      { timeout: 4_000 },
+    );
+    const textTab = within(tabs).getByRole("tab", { name: "Text" });
+    expect(textTab).toHaveAttribute("aria-selected", "true");
+
+    const draft = "The Eiffel Tower opened in 1889.";
+    fireEvent.change(screen.getByLabelText("Claim or article text"), {
+      target: { value: draft },
+    });
+
+    fireEvent.keyDown(textTab, { key: "ArrowRight" });
+    const urlTab = within(tabs).getByRole("tab", { name: "URL" });
+    expect(urlTab).toHaveFocus();
+    expect(urlTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "URL" })).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "Article or webpage URL" }),
+    ).toBeVisible();
+
+    fireEvent.click(within(tabs).getByRole("tab", { name: "Image" }));
+    expect(screen.getByRole("tabpanel", { name: "Image" })).toBeVisible();
+    expect(screen.getByLabelText("Upload image file")).toBeInTheDocument();
+
+    fireEvent.click(within(tabs).getByRole("tab", { name: "Video" }));
+    expect(screen.getByRole("tabpanel", { name: "Video" })).toBeVisible();
+    expect(screen.getByLabelText("Upload video file")).toBeInTheDocument();
+
+    fireEvent.keyDown(within(tabs).getByRole("tab", { name: "Video" }), {
+      key: "Home",
+    });
+    expect(textTab).toHaveFocus();
+    expect(
+      screen.getByRole("textbox", { name: "Claim or article text" }),
+    ).toHaveValue(draft);
+    expect(
+      screen.getByRole("heading", { name: "What would you like to analyze?" }),
+    ).toBeVisible();
+  });
+
   it("validates minimum length and submits valid text on Text Analysis page", async () => {
     const analyzeTextSpy = vi
       .spyOn(analysisService, "analyzeText")
@@ -246,22 +303,23 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/text"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/text"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const textarea = await screen.findByLabelText("Claim or article text");
-    fireEvent.change(textarea, { target: { value: "Too short text" } });
-    expect(screen.getByText(/14 \/ 10,000 characters/i)).toBeInTheDocument();
+    const textarea = await screen.findByLabelText(
+      "Claim or article text",
+      undefined,
+      { timeout: 3_000 },
+    );
+    fireEvent.change(textarea, { target: { value: "Too short" } });
+    expect(screen.getByText(/9 \/ 5,000 characters/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
     expect(
-      screen.getByText(/Enter at least 50 non-whitespace characters/i),
+      screen.getByText(/Enter at least 10 characters and 3 alphabetic words/i),
     ).toBeInTheDocument();
     expect(analyzeTextSpy).not.toHaveBeenCalled();
 
@@ -274,18 +332,6 @@ describe("Application workflows and pages", () => {
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
     expect(
       screen.getByText(/Link-only input is not accepted here/i),
-    ).toBeInTheDocument();
-    expect(analyzeTextSpy).not.toHaveBeenCalled();
-
-    fireEvent.change(textarea, {
-      target: {
-        value:
-          "One two three four five six seven eight nine ten eleven twelve thirteen fourteen.",
-      },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
-    expect(
-      screen.getByText(/Enter at least 15 alphabetic words \(14 entered\)\./i),
     ).toBeInTheDocument();
     expect(analyzeTextSpy).not.toHaveBeenCalled();
 
@@ -310,6 +356,12 @@ describe("Application workflows and pages", () => {
         ).length,
       ).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("NLP classification")).toBeInTheDocument();
+      expect(
+        screen.getByRole("list", { name: "Map marker locations" }),
+      ).toBeInTheDocument();
+      expect(document.querySelectorAll(".sentilliq-map-pin svg").length).toBe(
+        1,
+      );
     });
   });
 
@@ -323,10 +375,7 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/image"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/image"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -370,10 +419,7 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/video"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/video"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -407,7 +453,6 @@ describe("Application workflows and pages", () => {
       <AppProviders>
         <MemoryRouter
           initialEntries={["/results/4e9b6f18-88c1-4a77-8a11-1c9d4e7f2a01"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <AppRoutes />
         </MemoryRouter>
@@ -424,7 +469,15 @@ describe("Application workflows and pages", () => {
     expect(screen.getAllByText("Model not loaded").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Baseline heuristic").length).toBeGreaterThan(0);
     expect(screen.getByText("BREAKING IN GENEVA")).toBeInTheDocument();
-    expect(screen.getByText("Geneva, Switzerland")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Geneva, Switzerland").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(document.querySelectorAll(".sentilliq-map-pin svg").length).toBe(1);
+    const focusButton = screen.getByRole("button", { name: /Focus pin/i });
+    fireEvent.click(focusButton);
+    expect(
+      screen.getByRole("button", { name: /Focused/i }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Location conflict")).toBeInTheDocument();
     expect(screen.getByText("Notes and limitations")).toBeInTheDocument();
     expect(
@@ -475,10 +528,7 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/history"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/history"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -618,7 +668,6 @@ describe("Application workflows and pages", () => {
       <AppProviders>
         <MemoryRouter
           initialEntries={["/results/99999999-8888-4777-8666-555555555555"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <AppRoutes />
         </MemoryRouter>
@@ -675,7 +724,6 @@ describe("Application workflows and pages", () => {
       <AppProviders>
         <MemoryRouter
           initialEntries={["/results/12345678-8888-4777-8666-555555555555"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <AppRoutes />
         </MemoryRouter>
@@ -766,10 +814,7 @@ describe("Application workflows and pages", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/url"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/url"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -935,7 +980,6 @@ describe("Application workflows and pages", () => {
       <AppProviders>
         <MemoryRouter
           initialEntries={["/results/bbbbbbbb-1111-4222-8333-444444444444"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <AppRoutes />
         </MemoryRouter>
@@ -967,5 +1011,351 @@ describe("Application workflows and pages", () => {
     expect(
       screen.queryByText(/External verification source\(s\) unavailable/i),
     ).not.toBeInTheDocument();
+  });
+
+  it("redirects the old claim page to Text Analysis and verifies short claims inline", async () => {
+    const verifySpy = vi
+      .spyOn(analysisService, "verifyFact")
+      .mockResolvedValue({
+        schema_version: SCHEMA_VERSION,
+        claim: "Water boils at 100 degrees Celsius",
+        proof_markdown:
+          "# Claim Investigation Report\n\n**Verdict:** Corroborated / Supported\n- **[E1] Boiling point**",
+        verification: {
+          schema_version: SCHEMA_VERSION,
+          status: "completed",
+          status_reason:
+            "Live RAG verification completed across Wikipedia RAG.",
+          processing_ms: 420,
+          cache_hit: false,
+          overall_verdict: "supported",
+          evidence_confidence: 0.72,
+          grounded_summary:
+            "Retrieved sources corroborate the extracted claim(s) across 1 ranked passage(s) from Wikipedia ([E1]).",
+          fact_check: {
+            status: "unavailable",
+            status_reason:
+              "Optional GOOGLE_FACT_CHECK_API_KEY is not configured.",
+            queries_searched: [],
+            matches: [],
+          },
+          claimbuster: {
+            status: "unavailable",
+            status_reason: "ClaimBuster API key not configured.",
+            max_score: null,
+            mean_score: null,
+            top_claims: [],
+          },
+          news_coverage: {
+            status: "available",
+            status_reason: "No matching articles.",
+            provider: "google_news_rss",
+            query: "Water boils 100 degrees Celsius",
+            total_results: 0,
+            articles: [],
+          },
+          knowledge_base: {
+            status: "available",
+            status_reason: "Retrieved 1 Wikipedia reference summary page(s).",
+            queries_searched: ["Water boils Celsius"],
+            articles: [
+              {
+                title: "Boiling point",
+                extract:
+                  "The boiling point of water at standard atmospheric pressure is 100 degrees Celsius.",
+                url: "https://en.wikipedia.org/wiki/Boiling_point",
+                source_name: "Wikipedia",
+                relevance_score: 0.85,
+              },
+            ],
+          },
+          claims: [
+            {
+              claim_text: "Water boils at 100 degrees Celsius",
+              check_worthiness: 0.82,
+              status: "supported",
+              supporting_count: 1,
+              contradicting_count: 0,
+              related_count: 0,
+              evidence_ids: ["E1"],
+              rationale: "Corroborated across 1 retrieved passage(s) ([E1]).",
+            },
+          ],
+          evidence_passages: [
+            {
+              id: "E1",
+              source_type: "wikipedia",
+              provider: "Wikipedia",
+              title: "Boiling point",
+              snippet:
+                "The boiling point of water at standard atmospheric pressure is 100 degrees Celsius.",
+              url: "https://en.wikipedia.org/wiki/Boiling_point",
+              publisher: "Wikipedia",
+              published_at: null,
+              relevance_score: 0.85,
+              stance: "corroborating",
+              matched_claim_index: 0,
+              rating: null,
+            },
+          ],
+        },
+      });
+
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/verify"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const input = await screen.findByLabelText("Claim or article text");
+    expect(
+      screen.queryByRole("link", { name: "Claim investigation" }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "water" } });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+    expect(
+      screen.getByText(/Enter at least 10 characters and 3 alphabetic words/i),
+    ).toBeInTheDocument();
+    expect(verifySpy).not.toHaveBeenCalled();
+
+    fireEvent.change(input, {
+      target: { value: "Water boils at 100 degrees Celsius" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+
+    await waitFor(() => {
+      expect(verifySpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(await screen.findByText("Corroborated")).toBeInTheDocument();
+    expect(screen.getAllByText("[E1]").length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole("button", { name: /Copy report/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Download \.md/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the short-claim map in Text Analysis when geolocation resolves places", async () => {
+    vi.spyOn(analysisService, "verifyFact").mockResolvedValue({
+      schema_version: SCHEMA_VERSION,
+      claim: "The Eiffel Tower opened in Paris in 1889.",
+      proof_markdown: "# Claim Investigation Report",
+      verification: {
+        schema_version: SCHEMA_VERSION,
+        status: "completed",
+        status_reason: "Live RAG verification completed.",
+        processing_ms: 150,
+        cache_hit: false,
+        overall_verdict: "supported",
+        evidence_confidence: 0.85,
+        grounded_summary: "Sources confirm the Eiffel Tower opened in Paris.",
+        fact_check: {
+          status: "unavailable",
+          status_reason: "Not configured.",
+          queries_searched: [],
+          matches: [],
+        },
+        claimbuster: {
+          status: "unavailable",
+          status_reason: "Not configured.",
+          max_score: null,
+          mean_score: null,
+          top_claims: [],
+        },
+        news_coverage: {
+          status: "available",
+          status_reason: "No articles.",
+          provider: "gdelt",
+          query: "Eiffel Tower Paris",
+          total_results: 0,
+          articles: [],
+        },
+        knowledge_base: null,
+        claims: [],
+        evidence_passages: [],
+      },
+      geolocation: {
+        schema_version: SCHEMA_VERSION,
+        status: "success",
+        status_reason: null,
+        confidence: 0.95,
+        confidence_level: "high",
+        model_meta: null,
+        sub_models: [],
+        warnings: [],
+        error: null,
+        processing_ms: 18,
+        locations: [
+          {
+            surface_form: "Paris",
+            resolved_name: "Paris, France",
+            entity_type: "GPE",
+            provenance: "user_text",
+            latitude: 48.8566,
+            longitude: 2.3522,
+            country_code: "FR",
+            admin_level: "city",
+            provider: "geonamescache",
+            confidence: 0.95,
+            context_snippet: "The Eiffel Tower opened in Paris in 1889.",
+            ambiguity_note: null,
+          },
+        ],
+        unresolved_mentions: [],
+        exif_gps_present: false,
+        coordinate_conflict_detected: false,
+        conflict_summary: null,
+      },
+    });
+
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={["/analyze/text"]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const input = await screen.findByLabelText("Claim or article text");
+    fireEvent.change(input, {
+      target: { value: "The Eiffel Tower opened in Paris in 1889." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
+
+    expect(
+      await screen.findByRole("list", { name: "Map marker locations" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Paris, France")).toBeInTheDocument();
+    expect(document.querySelectorAll(".sentilliq-map-pin svg").length).toBe(1);
+  });
+
+  it("renders HDBSCAN event clusters and BERT semantic badges in verification section", async () => {
+    const ragClustersResponse = buildSampleResponse({
+      analysis_id: "cccccccc-1111-4222-8333-444444444444",
+      input_type: "text",
+      status: "completed",
+      results: {
+        ...buildSampleResponse().results,
+        verification: {
+          schema_version: SCHEMA_VERSION,
+          status: "completed",
+          status_reason: "Live RAG verification completed.",
+          processing_ms: 210,
+          cache_hit: false,
+          overall_verdict: "supported",
+          evidence_confidence: 0.91,
+          grounded_summary:
+            "Retrieved sources corroborate the extracted claim across 2 passages ([E1], [E2]).",
+          fact_check: {
+            status: "unavailable",
+            status_reason:
+              "Optional GOOGLE_FACT_CHECK_API_KEY is not configured.",
+            queries_searched: [],
+            matches: [],
+          },
+          claimbuster: {
+            status: "unavailable",
+            status_reason: "ClaimBuster unavailable.",
+            max_score: null,
+            mean_score: null,
+            top_claims: [],
+          },
+          news_coverage: {
+            status: "available",
+            status_reason: "Retrieved 2 articles.",
+            provider: "gdelt",
+            query: "WHO COVID-19 emergency",
+            total_results: 2,
+            articles: [],
+          },
+          knowledge_base: null,
+          claims: [
+            {
+              claim_text: "WHO ended the COVID-19 emergency in May 2023.",
+              check_worthiness: 0.9,
+              status: "supported",
+              supporting_count: 2,
+              contradicting_count: 0,
+              related_count: 0,
+              evidence_ids: ["E1", "E2"],
+              rationale: "Corroborated across 2 sources ([E1], [E2]).",
+            },
+          ],
+          event_clusters: [
+            {
+              cluster_id: 1,
+              label: "WHO ends COVID-19 global health emergency",
+              event_date: "2023-05-05",
+              stance: "corroborating",
+              passage_ids: ["E1", "E2"],
+              source_count: 2,
+              publishers: ["Reuters", "BBC News"],
+              coherence_score: 0.93,
+              summary: "On 5 May 2023, WHO ended the global health emergency.",
+            },
+          ],
+          evidence_passages: [
+            {
+              id: "E1",
+              source_type: "news",
+              provider: "Publisher article",
+              title: "WHO ends COVID-19 global health emergency",
+              snippet: "On 5 May 2023, WHO ended the global health emergency.",
+              url: "https://reuters.example/who",
+              publisher: "Reuters",
+              published_at: "2023-05-05T14:00:00Z",
+              relevance_score: 0.92,
+              semantic_score: 0.95,
+              stance: "corroborating",
+              matched_claim_index: 0,
+              event_cluster: 1,
+              rating: null,
+            },
+            {
+              id: "E2",
+              source_type: "news",
+              provider: "GDELT News",
+              title: "UN agency lifts COVID emergency status",
+              snippet:
+                "The UN health agency lifted its highest alert on May 5, 2023.",
+              url: "https://bbc.example/who",
+              publisher: "BBC News",
+              published_at: "2023-05-05T15:00:00Z",
+              relevance_score: 0.86,
+              semantic_score: 0.9,
+              stance: "corroborating",
+              matched_claim_index: 0,
+              event_cluster: 1,
+              rating: null,
+            },
+          ],
+        },
+      },
+    });
+    vi.spyOn(analysisService, "getAnalysis").mockResolvedValue(
+      ragClustersResponse,
+    );
+
+    render(
+      <AppProviders>
+        <MemoryRouter
+          initialEntries={["/results/cccccccc-1111-4222-8333-444444444444"]}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    expect(
+      await screen.findByText("Detected event clusters (1)"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Event #1").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Coherence 93.0%")).toBeInTheDocument();
+    expect(screen.getByText("BERT 95.0%")).toBeInTheDocument();
+    expect(screen.getByText("2023-05-05")).toBeInTheDocument();
   });
 });

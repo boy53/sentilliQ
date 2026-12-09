@@ -1,0 +1,16 @@
+{
+  "model_id": "msmarco-minilm-l6-v2",
+  "version": "1.0.0",
+  "task": "cross_encoder_reranking",
+  "base_model": "cross-encoder/ms-marco-MiniLM-L6-v2",
+  "is_task_finetuned": true,
+  "max_length": 256,
+  "calibrated": false,
+  "is_baseline": false,
+  "training_datasets": [
+    "MS MARCO Passage Ranking"
+  ],
+  "license": "Apache-2.0 (cross-encoder/ms-marco-MiniLM-L6-v2)",
+  "source_url": "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2",
+  "created_at": "2026-12-09T10:40:00Z"
+}

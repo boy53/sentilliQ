@@ -15,7 +15,11 @@ from ai.geolocation.extraction.ner import (
     SpacyGeoExtractor,
     filter_named_entities,
 )
-from ai.geolocation.extraction.normalizer import infer_country_iso2, make_geocode_cache_key
+from ai.geolocation.extraction.normalizer import (
+    US_STATE_NAMES,
+    infer_country_iso2,
+    make_geocode_cache_key,
+)
 from ai.geolocation.geocoding.nominatim_client import (
     GeocoderClientProtocol,
     GeocoderOfflineError,
@@ -131,9 +135,20 @@ class GeolocationService:
             self._warnings = warnings
             self._loaded = True
 
+    _US_GEORGIA_CITIES = frozenset(
+        {"atlanta", "savannah", "augusta", "macon", "athens", "marietta"}
+    )
+
     def _build_query_string(self, mention: LocationMention) -> tuple[str, str | None]:
         if mention.paired_qualifier:
             cc = infer_country_iso2(mention.paired_qualifier)
+            if cc is None:
+                qual_key = mention.paired_qualifier.strip().lower()
+                if qual_key in US_STATE_NAMES and (
+                    qual_key != "georgia"
+                    or mention.normalized_name.strip().lower() in self._US_GEORGIA_CITIES
+                ):
+                    cc = "US"
             return f"{mention.normalized_name}, {mention.paired_qualifier}", cc
         return mention.normalized_name, None
 

@@ -104,6 +104,9 @@ def configure_logging(
     numeric_level = getattr(logging, level.upper(), logging.INFO)
     root_logger = logging.getLogger()
     root_logger.setLevel(numeric_level)
+    # Outbound request logs contain provider query strings and may include credentials.
+    for library in ("httpx", "httpcore"):
+        logging.getLogger(library).setLevel(max(numeric_level, logging.WARNING))
 
     for existing_handler in list(root_logger.handlers):
         root_logger.removeHandler(existing_handler)

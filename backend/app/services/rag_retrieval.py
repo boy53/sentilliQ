@@ -1,4 +1,4 @@
-"""Dependency-free RAG helpers: claim scoring, query building, BM25 reranking, and synthesis."""
+"""Claim extraction, lexical and semantic evidence ranking, and grounded synthesis."""
 
 from __future__ import annotations
 
@@ -6,15 +6,24 @@ import logging
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from textwrap import wrap
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from ai.base.fetch import ModelChecksumError
+from app.services.event_clustering import (
+    cluster_events,
+    different_event_date,
+    extract_primary_event_date,
+)
 from shared.contracts.nlp import NamedEntity
 from shared.contracts.verification import (
     ClaimVerificationItem,
     ClaimVerificationStatus,
+    EventClusterStance,
+    EventClusterSummary,
     EvidencePassage,
     EvidenceSourceType,
     EvidenceVerdict,
@@ -312,77 +321,140 @@ _NEGATED_FALSE_GUARDS: tuple[str, ...] = (
     "confirms claim is true",
     "confirmed true",
     "confirmed accurate",
+    "claim is true",
+    "claims are true",
+    "report is true",
+    "is accurate",
 )
 
 _REFUTATION_CUES: tuple[str, ...] = (
     "claim is false",
     "claims are false",
+    "claim is fake",
+    "claims are fake",
     "is false",
     "is fake",
     "is a hoax",
-    "hoax",
+    "is untrue",
+    "is fabricated",
+    "is baseless",
+    "is unfounded",
+    "hoax report",
+    "fake post claiming",
+    "false post claiming",
+    "false report",
+    "falsehood",
     "fabricated",
     "debunk",
-    "disputed",
-    "manipulated",
-    "unfounded",
-    "baseless",
-    "misleading",
-    "no evidence",
-    "no scientific evidence",
+    "debunked",
     "did not happen",
     "never happened",
-    "rumor",
-    "fact check",
-    "fact-check",
-    "conspiracy theory",
-    "conspiracy theories",
+    "no evidence",
+    "no scientific evidence",
+    "discredited",
+    "disproved",
+    "disproven",
+    "not true",
+    "pants on fire",
     "pseudoscience",
     "quackery",
-    "discredited",
-    "unproven",
+    "untrue",
+    "doctored",
 )
 
 _QUERY_NOISE_WORDS: frozenset[str] = frozenset(
     {
+        "according",
+        "actually",
         "allegedly",
+        "anywhere",
         "breaking",
         "claim",
         "claimed",
+        "claiming",
         "claims",
+        "completely",
         "confirm",
         "confirmed",
         "confirms",
         "corrupt",
+        "established",
         "every",
         "exclusive",
+        "exist",
+        "exists",
         "expose",
         "exposed",
+        "facebook",
         "forever",
+        "image",
         "leaked",
+        "measurements",
         "media",
+        "message",
         "miracle",
         "new",
         "news",
         "official",
+        "officially",
         "officials",
         "people",
         "photo",
+        "picture",
+        "post",
+        "really",
         "report",
         "reported",
         "reports",
+        "rumor",
+        "rumors",
+        "rumour",
+        "rumours",
         "scientist",
         "scientists",
         "secret",
         "shocking",
+        "showing",
         "silenced",
+        "social",
+        "studies",
+        "textbooks",
+        "totally",
         "truth",
+        "tweet",
         "urgent",
         "video",
         "viral",
         "watch",
+        "whatsapp",
     }
 )
+
+_RUMOR_HEADLINE_CUES: tuple[str, ...] = (
+    "wild claims",
+    "viral claims",
+    "unverified claims",
+    "social media claims",
+    "rumor spreads",
+    "conspiracy about",
+)
+
+_COPULAR_LOCATIVE_TERMS: frozenset[str] = frozenset(
+    {
+        "locat",
+        "situat",
+        "base",
+        "born",
+        "call",
+        "know",
+        "part",
+        "member",
+        "capital",
+        "consist",
+    }
+)
+
+_OPEN_QUESTION_RE = re.compile(r"^\s*(?:who|what|where|when|why|how|which)\b", re.IGNORECASE)
 
 _GENERIC_CORROBORATION_TERMS: frozenset[str] = frozenset(
     {
@@ -512,9 +584,14 @@ def _normalize_token(token: str) -> str:
     return low
 
 
+_GROUPED_NUMBER = re.compile(r"(?<![\w,])\d{1,3}(?:,\d{3})+(?![\w,])")
+_SEARCH_TOKEN = re.compile(rf"{_GROUPED_NUMBER.pattern}|[A-Za-z0-9-]+")
+
+
 def tokenize_terms(text: str) -> list[str]:
     """Extract normalized index/query terms while keeping short acronyms and numbers."""
     tokens: list[str] = []
+    text = _GROUPED_NUMBER.sub(lambda match: match[0].replace(",", ""), text)
     for raw in re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)?", text):
         if raw.upper() in _PRIORITY_SHORT_ACRONYMS:
             tokens.append(raw.lower())
@@ -565,34 +642,168 @@ def extract_surface_query_tokens(
             ),
         )
         for ent in sorted_entities:
-            for part in re.findall(r"[A-Za-z0-9-]+", ent.text):
+            for part in _SEARCH_TOKEN.findall(ent.text):
                 _add_candidate(part, allow_noise=True)
                 if len(ordered) >= max_terms:
                     return ordered
 
     if title:
-        for part in re.findall(r"[A-Za-z0-9-]+", title):
+        for part in _SEARCH_TOKEN.findall(title):
             _add_candidate(part)
             if len(ordered) >= max_terms:
                 return ordered
 
-    for match in re.finditer(r"[A-Za-z0-9-]+", text):
+    for match in _SEARCH_TOKEN.finditer(text):
         part = match.group(0)
         mid_sentence_proper = (
             len(part) >= 2 and part[0].isupper() and not _is_sentence_initial(text, match.start())
         )
-        if mid_sentence_proper or part.upper() in _PRIORITY_SHORT_ACRONYMS or part.isdigit():
+        if (
+            mid_sentence_proper
+            or part.upper() in _PRIORITY_SHORT_ACRONYMS
+            or part.replace(",", "").isdigit()
+        ):
             _add_candidate(part)
             if len(ordered) >= max_terms:
                 return ordered
-    for part in re.findall(r"[A-Za-z0-9-]+", text):
+    for part in _SEARCH_TOKEN.findall(text):
         _add_candidate(part)
         if len(ordered) >= max_terms:
             return ordered
     return ordered
 
 
-def split_candidate_sentences(text: str) -> list[str]:
+_META_CLAIM_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:a\s+)?(?:viral\s+)?(?:social\s+media\s+)?(?:message|post|tweet|video|photo|picture|image|rumor|rumour|report)\s+"
+    r"(?:on\s+\w+\s+)?(?:claims?|says?|shows?|showing|alleges?|claiming)\s+(?:that\s+)?|"
+    r"according\s+to\s+(?:viral|social\s+media|unverified)\s+(?:posts?|claims?|reports?)[,:]?\s*)",
+    re.IGNORECASE,
+)
+
+_SPECULATION_PATTERNS = re.compile(
+    r"\b(?:may|might|could|would|risks?|warn(?:ed|s|ing)?|project(?:ed|s|ing)?|"
+    r"forecast(?:ed|s)?|propos(?:ed|es|ing)?|drafting|considering|weighing|"
+    r"plans?\s+to|could\s+be|by\s+20(?:2[7-9]|3\d|4\d))\b",
+    re.IGNORECASE,
+)
+
+_ALLEGATION_ONLY_PATTERNS = re.compile(
+    r"\b(?:without\s+evidence|unsubstantiated|unconfirmed|unnamed\s+(?:sources?|commentators?|officials?)|"
+    r"blogger\s+wrote|critics\s+(?:were\s+)?demand(?:ing|ed)|speculated\s+online|"
+    r"(?:viral|social\s+media)\s+post\s+claim(?:ed|s)?|"
+    r"(?:opposition|spokesperson|critic|witness|defense\s+counsel)\s+alleged|"
+    r"alleged\s+(?:without|that|at\s+(?:a|the)\s+(?:press|media|briefing|rally)))\b",
+    re.IGNORECASE,
+)
+
+_ARCHIVE_FOOTAGE_RE = re.compile(
+    r"\b(?:archive\s+(?:footage|video|photo|image)|file\s+(?:photo|footage|image)|"
+    r"old\s+(?:video|photo|image)|resurfaced)\b",
+    re.IGNORECASE,
+)
+
+_CURRENT_CLAIM_TIME_RE = re.compile(
+    r"\b(?:today|tonight|yesterday|this\s+morning|breaking|right\s+now|new\s+202[4-9]|current)\b",
+    re.IGNORECASE,
+)
+
+_DISTINCT_ENTITY_SYNONYMS: dict[str, str] = {
+    "u.s.": "usa",
+    "u.s": "usa",
+    "us": "usa",
+    "usa": "usa",
+    "united states": "usa",
+    "america": "usa",
+    "american": "usa",
+    "u.k.": "uk",
+    "uk": "uk",
+    "united kingdom": "uk",
+    "britain": "uk",
+    "british": "uk",
+    "england": "uk",
+    "u.n.": "un",
+    "un": "un",
+    "united nations": "un",
+    "who": "who",
+    "world health organization": "who",
+    "ecb": "ecb",
+    "european central bank": "ecb",
+    "sbp": "sbp",
+    "state bank of pakistan": "sbp",
+    "pakistan": "pakistan",
+    "pakistani": "pakistan",
+    "china": "china",
+    "chinese": "china",
+    "india": "india",
+    "indian": "india",
+    "nigeria": "nigeria",
+    "nigerian": "nigeria",
+    "switzerland": "switzerland",
+    "swiss": "switzerland",
+    "france": "france",
+    "french": "france",
+    "texas": "texas",
+}
+
+_MONTH_AND_DAY_PROPER: frozenset[str] = frozenset(
+    {
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "fact",
+        "check",
+        "false",
+        "true",
+        "fake",
+        "hoax",
+        "breaking",
+        "update",
+        "report",
+        "news",
+        "viral",
+        "post",
+        "source",
+        "claims",
+        "claim",
+        "supreme",
+        "court",
+        "ministry",
+        "government",
+        "federal",
+        "national",
+        "state",
+        "city",
+        "province",
+        "district",
+        "the",
+    }
+)
+
+
+def _strip_meta_claim_prefix(text: str) -> str:
+    stripped = _META_CLAIM_PREFIX_RE.sub("", text).strip()
+    return stripped if len(stripped) >= 12 else text
+
+
+def split_candidate_sentences(
+    text: str, *, minimum_chars: int = 20, maximum_chars: int | None = 300
+) -> list[str]:
     """Split text into clean sentences while protecting abbreviations and decimals."""
     cleaned = re.sub(r"https?://\S+", " ", text)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
@@ -604,15 +815,15 @@ def split_candidate_sentences(text: str) -> list[str]:
         protected = protected.replace(abbr, token)
     protected = re.sub(r"(\d)\.(\d)", r"\1<DOT>\2", protected)
 
-    chunks = re.split(r"(?<=[.!?])\s+|\n+", protected)
+    chunks = re.split(r"(?<=[.!?])\s+|\n+|\s*;\s+", protected)
     results: list[str] = []
     seen: set[str] = set()
     for raw in chunks:
         restored = raw.replace("<DOT>", ".").strip(" -•\t\r\n")
-        if len(restored) < 20:
+        if len(restored) < minimum_chars:
             continue
-        if len(restored) > 300:
-            restored = restored[:297].rstrip() + "..."
+        if maximum_chars is not None and len(restored) > maximum_chars:
+            restored = restored[: maximum_chars - 3].rstrip() + "..."
         key = restored.lower()
         if key not in seen:
             seen.add(key)
@@ -667,9 +878,10 @@ def extract_prioritized_claims(
     entities: Sequence[NamedEntity] | None = None,
     external_scores: dict[str, float] | None = None,
     limit: int = 3,
+    minimum_chars: int = 20,
 ) -> list[tuple[str, float]]:
     """Extract and rank check-worthy claims cleanly without external API dependency."""
-    candidates = split_candidate_sentences(text)
+    candidates = split_candidate_sentences(text, minimum_chars=minimum_chars)
     if title and title.strip():
         clean_title = re.sub(r"\s+", " ", title).strip()
         if 15 <= len(clean_title) <= 220 and clean_title.lower() not in {
@@ -695,7 +907,17 @@ def extract_prioritized_claims(
         scored.append((sent, base_score))
 
     scored.sort(key=lambda item: item[1], reverse=True)
-    return scored[:limit]
+    selected: list[tuple[str, float]] = []
+    selected_terms: list[set[str]] = []
+    for sentence, confidence in scored:
+        terms = set(tokenize_terms(sentence))
+        if any(_jaccard_similarity(terms, prior) >= 0.80 for prior in selected_terms):
+            continue
+        selected.append((sentence, confidence))
+        selected_terms.append(terms)
+        if len(selected) >= limit:
+            break
+    return selected
 
 
 def build_search_queries(
@@ -705,7 +927,10 @@ def build_search_queries(
     entities: Sequence[NamedEntity] | None = None,
 ) -> tuple[str, list[str]]:
     """Construct clean news and Wikipedia queries preserving entities and acronyms."""
-    news_terms = extract_surface_query_tokens(text, title=title, entities=entities, max_terms=6)
+    core_text = _strip_meta_claim_prefix(text)
+    news_terms = extract_surface_query_tokens(
+        core_text, title=title, entities=entities, max_terms=6
+    )
     news_query = " ".join(news_terms)
 
     wiki_queries: list[str] = []
@@ -732,7 +957,31 @@ def build_search_queries(
                 wiki_queries.append(" ".join(entity_phrases[:2]))
 
     if not wiki_queries and news_terms:
-        wiki_queries.append(" ".join(news_terms[:4]))
+        non_num_primary = [
+            tok for tok in news_terms if not re.fullmatch(r"\d+(?:\.\d+)?", tok.replace(",", ""))
+        ]
+        wiki_queries.append(" ".join((non_num_primary or news_terms)[:4]))
+
+    if len(wiki_queries) == 1:
+        primary_tokens = [tok for tok in wiki_queries[0].split() if tok]
+        non_numeric_news = [
+            tok for tok in news_terms if not re.fullmatch(r"\d+(?:\.\d+)?", tok.replace(",", ""))
+        ]
+        non_numeric_tokens = [
+            tok
+            for tok in primary_tokens
+            if not re.fullmatch(r"\d+(?:\.\d+)?", tok.replace(",", ""))
+        ]
+        if len(news_terms) >= 4 and len(non_numeric_news) >= 4:
+            topic_terms = non_numeric_news[1:4]
+        elif len(primary_tokens) >= 4 or len(non_numeric_tokens) < len(primary_tokens):
+            topic_terms = non_numeric_tokens[:3] or primary_tokens[:3]
+        else:
+            topic_terms = []
+        if topic_terms:
+            topic_query = " ".join(topic_terms).strip()
+            if topic_query and topic_query.lower() != wiki_queries[0].lower():
+                wiki_queries.append(topic_query)
 
     dedup_wiki: list[str] = []
     for query in wiki_queries:
@@ -747,26 +996,44 @@ def chunk_extract_passages(
     *,
     max_chars: int = 380,
     max_chunks: int = 3,
+    overlap_sentences: int = 0,
 ) -> list[str]:
     """Chunk longer article or Wikipedia extracts into coherent multi-sentence passages."""
-    cleaned = re.sub(r"\s+", " ", extract).strip()
+    if not extract or not extract.strip():
+        return []
+    normalized_extract = re.sub(
+        r"\n?\s*={2,}\s*([^=\n]+?)\s*={2,}\s*\n?",
+        "\n\n",
+        extract,
+    )
+    cleaned = re.sub(r"\s+", " ", normalized_extract).strip()
     if not cleaned:
         return []
-    sentences = split_candidate_sentences(cleaned)
+    sentences = [
+        part
+        for paragraph in re.split(r"\n\s*\n", normalized_extract)
+        for sentence in split_candidate_sentences(paragraph, minimum_chars=8, maximum_chars=None)
+        for part in wrap(sentence, width=max_chars, break_on_hyphens=False)
+    ]
     if not sentences:
         return [cleaned[:max_chars]]
 
     chunks: list[str] = []
     buf: list[str] = []
     buf_len = 0
+    overlap = max(0, int(overlap_sentences))
     for sent in sentences:
         projected = buf_len + (1 if buf else 0) + len(sent)
         if buf and projected > max_chars:
             chunks.append(" ".join(buf))
-            buf = [sent]
-            buf_len = len(sent)
             if len(chunks) >= max_chunks:
+                buf = []
                 break
+            carry = buf[-overlap:] if (overlap > 0 and len(buf) > 1) else []
+            while carry and (sum(len(s) for s in carry) + len(carry) + len(sent) > max_chars):
+                carry = carry[1:]
+            buf = [*carry, sent]
+            buf_len = sum(len(s) for s in buf) + max(0, len(buf) - 1)
         else:
             buf.append(sent)
             buf_len = projected
@@ -814,6 +1081,49 @@ def _infer_proper_noun_terms(claim_text: str, entities: Sequence[NamedEntity] | 
     return inferred
 
 
+def is_open_question(text: str) -> bool:
+    """Return True when input is an open-ended WH-question rather than a declarative claim."""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    if _OPEN_QUESTION_RE.match(stripped):
+        if stripped.endswith("?"):
+            return True
+        tokens = set(tokenize_terms(stripped))
+        if not (tokens & _ASSERTION_VERBS):
+            return True
+    return False
+
+
+def _has_targeted_negation(
+    passage_text: str,
+    substantive_shared: set[str],
+    claim_terms: set[str],
+) -> bool:
+    """Return True only when a negation marker sits near a shared substantive claim term."""
+    if not substantive_shared:
+        return False
+    substantive_claim_count = max(1, len(claim_terms - _GENERIC_CORROBORATION_TERMS))
+    if (len(substantive_shared) / substantive_claim_count) < 0.45:
+        return False
+
+    raw_words = re.findall(r"[a-z0-9]+", passage_text.lower())
+    if not raw_words:
+        return False
+    norm_words = [_normalize_token(w) for w in raw_words]
+    for idx, word in enumerate(raw_words):
+        if word not in _NEGATION_MARKERS:
+            continue
+        start = max(0, idx - 3)
+        end = min(len(raw_words), idx + 6)
+        for pos in range(start, end):
+            if pos == idx:
+                continue
+            if raw_words[pos] in substantive_shared or norm_words[pos] in substantive_shared:
+                return True
+    return False
+
+
 def classify_stance(
     claim_or_query: str,
     passage_text: str,
@@ -826,9 +1136,17 @@ def classify_stance(
     if not haystack:
         return "related"
 
+    if is_open_question(claim_or_query):
+        return "related"
+
     negated_false = any(guard in haystack for guard in _NEGATED_FALSE_GUARDS)
     if not negated_false and any(cue in haystack for cue in _REFUTATION_CUES):
         return "contradicting"
+
+    if source_type == "news":
+        lead_sentence = haystack.split(".")[0]
+        if "?" in lead_sentence or any(cue in haystack for cue in _RUMOR_HEADLINE_CUES):
+            return "related"
 
     claim_terms = set(tokenize_terms(claim_or_query))
     entity_terms = _infer_proper_noun_terms(claim_or_query, entities)
@@ -846,7 +1164,12 @@ def classify_stance(
 
     claim_neg = bool(claim_raw_words & _NEGATION_MARKERS)
     passage_neg = bool(passage_raw_words & _NEGATION_MARKERS)
-    if not negated_false and claim_neg != passage_neg and overlap >= 3:
+    if (
+        not negated_false
+        and not claim_neg
+        and passage_neg
+        and _has_targeted_negation(haystack, substantive_shared, claim_terms)
+    ):
         return "contradicting"
 
     # Only block corroboration when both claim and passage cite a single conflicting event year.
@@ -862,9 +1185,19 @@ def classify_stance(
     # Distinguish encyclopedic entity mentions from predicate/event corroboration.
     predicate_terms = (claim_terms - entity_terms) - _GENERIC_CORROBORATION_TERMS
     predicate_hits = len(predicate_terms & passage_terms)
+    substantive_claim_count = max(1, len(claim_terms - _GENERIC_CORROBORATION_TERMS))
+    coverage = len(substantive_shared) / substantive_claim_count
+
     if source_type == "wikipedia":
         if (len(substantive_shared) >= 3 and predicate_hits >= 2) or (
             len(substantive_shared) >= 4 and predicate_hits >= 1
+        ):
+            return "corroborating"
+        if (
+            predicate_terms
+            and predicate_terms <= _COPULAR_LOCATIVE_TERMS
+            and len(substantive_shared) >= 3
+            and coverage >= 0.60
         ):
             return "corroborating"
         return "related"
@@ -872,8 +1205,6 @@ def classify_stance(
     if predicate_terms and predicate_hits == 0:
         return "related"
 
-    substantive_claim_count = max(1, len(claim_terms - _GENERIC_CORROBORATION_TERMS))
-    coverage = len(substantive_shared) / substantive_claim_count
     if len(substantive_shared) < 3 and coverage < 0.22:
         return "related"
 
@@ -936,10 +1267,524 @@ class NLIStancePredictorProtocol(Protocol):
     ) -> Sequence[_NLIStanceScoreProtocol]: ...
 
 
+class SentenceEmbedderProtocol(Protocol):
+    """Structural protocol for local BERT sentence embeddings."""
+
+    embedding_centering: bool
+    semantic_floor: float
+
+    def is_available(self) -> bool: ...
+
+    def embed_texts(self, texts: Sequence[str]) -> list[list[float]]: ...
+
+
+def _select_sentence_embedder(
+    sentence_embedder: SentenceEmbedderProtocol | None,
+    nli_classifier: NLIStancePredictorProtocol | None,
+) -> SentenceEmbedderProtocol | None:
+    """Prefer the dedicated MiniLM embedder; fall back to the NLI encoder."""
+    for candidate in (sentence_embedder, nli_classifier):
+        if candidate is None or not callable(getattr(candidate, "embed_texts", None)):
+            continue
+        try:
+            if candidate.is_available():
+                return candidate
+        except Exception:
+            continue
+    return None
+
+
 def _jaccard_similarity(left: set[str], right: set[str]) -> float:
     if not left or not right:
         return 0.0
     return len(left & right) / len(left | right)
+
+
+def _candidate_text(title: str, snippet: str) -> str:
+    """Read a story headline and body without duplicating the title text."""
+    clean_title = re.sub(r"\s+", " ", title).strip()
+    clean_snippet = re.sub(r"\s+", " ", snippet).strip()
+    if not clean_snippet:
+        return clean_title
+    if not clean_title:
+        return clean_snippet
+    title_low = clean_title.casefold()
+    snippet_low = clean_snippet.casefold()
+    if snippet_low == title_low or snippet_low.startswith(title_low):
+        return clean_snippet
+    return f"{clean_title}. {clean_snippet}"
+
+
+def _has_topical_overlap(
+    claim_text: str,
+    passage_text: str,
+    entities: Sequence[NamedEntity] | None = None,
+) -> bool:
+    """Require substantive shared terms before a cross-encoder may override stance."""
+    claim_terms = set(tokenize_terms(claim_text))
+    passage_terms = set(tokenize_terms(passage_text))
+    shared = (claim_terms & passage_terms) - _GENERIC_CORROBORATION_TERMS
+    if entities:
+        entity_terms = {tok for ent in entities for tok in tokenize_terms(ent.text)}
+        shared |= (entity_terms & passage_terms) - _GENERIC_CORROBORATION_TERMS
+    substantive = claim_terms - _GENERIC_CORROBORATION_TERMS
+    if len(shared) >= 2:
+        return True
+    return bool(substantive) and (len(shared) / len(substantive)) >= 0.30
+
+
+def _anchors_headline_rating(claim: str, passage: str) -> bool:
+    """Check that a headline rating applies to the same claim."""
+    claim_terms = set(tokenize_terms(claim)) - _GENERIC_CORROBORATION_TERMS
+    shared = len(claim_terms.intersection(tokenize_terms(passage)))
+    years = r"\b(?:19|20)\d{2}\b"
+    claim_years = set(re.findall(years, claim))
+    evidence_years = set(re.findall(years, passage))
+    if len(claim_years) == len(evidence_years) == 1 and claim_years != evidence_years:
+        return False
+    if shared >= max(min(3, len(claim_terms)), math.ceil(0.45 * len(claim_terms))):
+        return True
+    if shared < 3:
+        return False
+
+    def quantities(text: str) -> set[int]:
+        matches = re.findall(r"(?<!\w)(\d{1,3}(?:,\d{3})+|\d+)([km]?)(?!\w)", text.lower())
+        values = {
+            int(digits.replace(",", "")) * {"": 1, "k": 1_000, "m": 1_000_000}[suffix]
+            for digits, suffix in matches
+            if len(digits) <= 12
+        }
+        return {value for value in values if value >= 1000 and not 1900 <= value <= 2099}
+
+    return bool(quantities(claim) & quantities(passage))
+
+
+def _headline_declares_false(title: str) -> bool:
+    """Recognize explicit false/hoax verdicts while ignoring topical uses like 'fake bank cards'."""
+    return bool(
+        re.search(
+            r"^\s*(?:(?:quick\s+)?fact[ -]?check\s*:\s*)?"
+            r"(?:false|fake|hoax|debunked|fabricated)\s*:",
+            title,
+            re.IGNORECASE,
+        )
+        or re.search(
+            r"^\s*(?:(?:quick\s+)?fact[ -]?check\s*:\s*)?(?:hoax|fake|fabricated)\s+"
+            r"(?:report|post|claim|claims|news|story|video|message)\b",
+            title,
+            re.IGNORECASE,
+        )
+        or re.search(
+            r"\b(?:is\s+(?:FALSE|FAKE|HOAX|UNTRUE|FABRICATED|DEBUNKED)|"
+            r"FALSE|FAKE|HOAX|PANTS ON FIRE)\b"
+            r"(?=\s*(?:$|[|–—\-:]|(?:[A-Z][A-Za-z.&']*(?:\s+[A-Z][A-Za-z.&']*){0,3})\s*$))",
+            title,
+        )
+    )
+
+
+def _headline_declares_true(title: str) -> bool:
+    """Recognize explicit true/verified fact-check verdicts without colliding with false ratings."""
+    if _headline_declares_false(title):
+        return False
+    return bool(
+        re.search(
+            r"^\s*(?:(?:quick\s+)?fact[ -]?check\s*:\s*)?(?:true|verified|confirmed)\s*:",
+            title,
+            re.IGNORECASE,
+        )
+        or re.search(
+            r"\bis\s+(?:TRUE|ACCURATE|AUTHENTIC|CONFIRMED)\b"
+            r"(?=\s*(?:$|[|–—\-:]|(?:[A-Z][A-Za-z.&']*(?:\s+[A-Z][A-Za-z.&']*){0,3})\s*$))",
+            title,
+        )
+    )
+
+
+def respect_news_headline_rating(
+    claim: str, title: str, snippet: str, stance: NewsStanceHint
+) -> NewsStanceHint:
+    """Honor explicit headline veracity verdicts and keep mismatched numbers untouched."""
+    combined = f"{title} {snippet}".strip()
+    low = combined.lower()
+    if _headline_declares_false(title) and not any(g in low for g in _NEGATED_FALSE_GUARDS):
+        if stance in {"corroborating", "related"} and _anchors_headline_rating(claim, combined):
+            return "contradicting"
+    elif _headline_declares_true(title) and _anchors_headline_rating(claim, combined):
+        if stance in {"related", "contradicting"}:
+            return "corroborating"
+    elif _headline_declares_true(title) and stance == "contradicting":
+        claim_terms = set(tokenize_terms(claim)) - _GENERIC_CORROBORATION_TERMS
+        if claim_terms and len(claim_terms.intersection(tokenize_terms(combined))) >= 2:
+            return "related"
+    return stance
+
+
+_NON_PROPER_ENTITY_WORDS: frozenset[str] = frozenset(
+    {
+        "administration",
+        "authorities",
+        "council",
+        "curfew",
+        "defense",
+        "drug",
+        "food",
+        "government",
+        "health",
+        "industrial",
+        "local",
+        "mayor",
+        "ministry",
+        "official",
+        "officials",
+        "opposition",
+        "original",
+        "police",
+        "protesters",
+        "provincial",
+        "regulators",
+        "senator",
+        "spacecraft",
+        "spanning",
+        "suspect",
+        "union",
+    }
+)
+
+
+def _extract_distinct_entities(text: str) -> set[str]:
+    """Extract normalized proper entity tokens and multi-word named spans for conflict checks."""
+    entities: set[str] = set()
+    # Multi-word capitalized spans
+    for match in re.finditer(r"\b([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,3})\b", text):
+        span_low = match.group(1).lower()
+        canonical = _DISTINCT_ENTITY_SYNONYMS.get(span_low, span_low)
+        words = [w for w in canonical.split() if w not in _MONTH_AND_DAY_PROPER]
+        while words and (words[0] in STOP_WORDS or words[0] in _NON_PROPER_ENTITY_WORDS):
+            words = words[1:]
+        while words and (words[-1] in STOP_WORDS or words[-1] in _NON_PROPER_ENTITY_WORDS):
+            words = words[:-1]
+        if words:
+            joined = " ".join(words)
+            if joined not in _NON_PROPER_ENTITY_WORDS:
+                entities.add(joined)
+    # Single capitalized / acronym tokens (skip sentence-initial non-acronym common words)
+    for match in re.finditer(r"\b([A-Z][A-Za-z.-]{1,24}|[A-Z]{2,6})\b", text):
+        tok = match.group(1).strip(".")
+        low = tok.lower()
+        if (
+            low in _MONTH_AND_DAY_PROPER
+            or low in STOP_WORDS
+            or low in _NON_PROPER_ENTITY_WORDS
+            or len(low) < 2
+        ):
+            continue
+        if _is_sentence_initial(text, match.start()) and not tok.isupper() and len(tok) <= 6:
+            # Keep sentence-initial capitalized tokens only when clear proper entities
+            if low in _QUERY_NOISE_WORDS or low in {
+                "when",
+                "there",
+                "these",
+                "those",
+                "after",
+                "while",
+                "some",
+                "many",
+            }:
+                continue
+        canonical = _DISTINCT_ENTITY_SYNONYMS.get(low, low)
+        entities.add(canonical)
+    return entities
+
+
+def _extract_numeric_tokens(text: str) -> set[str]:
+    """Normalize standalone numbers/percentages and spelled scales for compatibility checks."""
+    nums: set[str] = set()
+    pattern = re.compile(
+        r"(?<!\w)(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:([km])|(thousand|million|billion)\b)?(%?)(?!\w)",
+        re.IGNORECASE,
+    )
+    scale_map = {
+        "k": 1_000,
+        "thousand": 1_000,
+        "m": 1_000_000,
+        "million": 1_000_000,
+        "billion": 1_000_000_000,
+    }
+    for match in pattern.finditer(text.lower()):
+        raw, short_mult, word_mult, _pct = match.groups()
+        mult = short_mult or word_mult or ""
+        clean = raw.replace(",", "")
+        try:
+            val = float(clean)
+        except ValueError:
+            continue
+        if 1900 <= val <= 2099 and not mult:
+            continue
+        if mult in scale_map:
+            val *= scale_map[mult]
+        nums.add(str(int(val)) if val.is_integer() else f"{val:.2f}")
+    return nums
+
+
+_APPROX_MODIFIER_RE = re.compile(
+    r"\b(?:approximately|approx\.?|about|around|nearly|almost|roughly|estimated\s+at)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_approximate_quantity_match(claim_text: str, passage_text: str) -> bool:
+    """Return True when an approximate claim number agrees closely (<=15%) with passage value."""
+    if not _APPROX_MODIFIER_RE.search(claim_text):
+        return False
+    c_vals = [float(n) for n in _extract_numeric_tokens(claim_text)]
+    p_vals = [float(n) for n in _extract_numeric_tokens(passage_text)]
+    if not c_vals or not p_vals:
+        return False
+    for cv in c_vals:
+        if cv == 0.0:
+            continue
+        for pv in p_vals:
+            if abs(cv - pv) / max(1.0, abs(cv)) <= 0.15:
+                return True
+    return False
+
+
+def _has_entity_or_location_conflict(
+    claim_text: str,
+    passage_text: str,
+    *,
+    for_contradiction: bool = False,
+) -> bool:
+    """Detect when claim and passage center on incompatible named locations, orgs, or people."""
+    c_ents = _extract_distinct_entities(claim_text)
+    p_ents = _extract_distinct_entities(passage_text)
+    if not c_ents or not p_ents:
+        return False
+
+    # Expand passage entity string matches including synonym canonicalization
+    p_low = passage_text.lower()
+    for syn, can in _DISTINCT_ENTITY_SYNONYMS.items():
+        if re.search(rf"\b{re.escape(syn)}\b", p_low):
+            p_ents.add(can)
+    c_low = claim_text.lower()
+    for syn, can in _DISTINCT_ENTITY_SYNONYMS.items():
+        if re.search(rf"\b{re.escape(syn)}\b", c_low):
+            c_ents.add(can)
+
+    # Known organization/agency equivalence allowances (e.g. WHO <-> UN agency)
+    if ("who" in c_ents or "world health" in c_ents) and ("un" in p_ents or "un agency" in p_low):
+        return False
+
+    # Check token-level containment inside entity sets
+    def _covered(ent: str, target_ents: set[str], target_low: str) -> bool:
+        if ent in target_ents:
+            return True
+        parts = ent.split()
+        if all(part in target_low or part in target_ents for part in parts):
+            return True
+        return False
+
+    missing_c = [e for e in c_ents if not _covered(e, p_ents, p_low)]
+    extra_p = [e for e in p_ents if not _covered(e, c_ents, c_low)]
+    if not (missing_c and extra_p):
+        return False
+
+    overlap_ents = [e for e in c_ents if _covered(e, p_ents, p_low)]
+    # Complete entity substitution (no shared named entity) is always incompatible
+    if not overlap_ents:
+        return True
+
+    claim_toks = set(tokenize_terms(claim_text)) - _GENERIC_CORROBORATION_TERMS
+    pass_toks = set(tokenize_terms(passage_text)) - _GENERIC_CORROBORATION_TERMS
+    shared_non_ent = (claim_toks & pass_toks) - {t for e in c_ents for t in tokenize_terms(e)}
+
+    # When contradicting on a shared multi-word named landmark, organization, or competition
+    # with factual attribution/outcome verbs (e.g. "located in", "won", "defeated"),
+    # differing answer entities are genuine contradictions rather than homonym mismatches.
+    if for_contradiction and any(len(e.split()) >= 2 for e in overlap_ents):
+        has_attribute_or_outcome = bool(
+            shared_non_ent & {"locat", "situat", "born", "capital", "found", "final", "cup"}
+        ) or (
+            bool({"won", "win", "winner"} & claim_toks)
+            and bool({"won", "win", "defeated", "defeat", "beat"} & pass_toks)
+        )
+        if has_attribute_or_outcome:
+            return False
+
+    # Homonym city disambiguation (e.g. Paris, Texas vs Paris, France) even with sparse verb overlap
+    qualifiers = {
+        "texas",
+        "france",
+        "canada",
+        "uk",
+        "india",
+        "pakistan",
+        "karachi",
+        "lahore",
+        "kurram",
+        "quetta",
+        "kenya",
+        "europe",
+        "european",
+        "fifa",
+        "uefa",
+        "pfizer",
+        "moderna",
+        "boeing",
+        "airbus",
+        "tanzania",
+        "australia",
+        "africa",
+    }
+    if shared_non_ent or len(overlap_ents) == 1:
+        for mc in missing_c:
+            for ep in extra_p:
+                if (mc in qualifiers or len(mc.split()) >= 2) and (
+                    ep in qualifiers or len(ep.split()) >= 2
+                ):
+                    return True
+    return False
+
+
+_TOPIC_UMBRELLA_TERMS: frozenset[str] = frozenset(
+    {
+        "covid",
+        "covid-19",
+        "coronavirus",
+        "pandem",
+        "virus",
+    }
+)
+
+
+def _has_contradiction_subject_overlap(claim_text: str, passage_text: str) -> bool:
+    """Require substantive shared subject/predicate overlap before NLI contradiction can stand."""
+    c_terms = set(tokenize_terms(claim_text)) - _GENERIC_CORROBORATION_TERMS
+    p_terms = set(tokenize_terms(passage_text)) - _GENERIC_CORROBORATION_TERMS
+    if not c_terms or not p_terms:
+        return False
+    shared = c_terms & p_terms
+    substantive_shared = {
+        tok
+        for tok in shared
+        if tok not in _TOPIC_UMBRELLA_TERMS and not (tok.isdigit() and len(tok) == 4)
+    }
+    if len(substantive_shared) >= 2:
+        return True
+    # Catch morphological derivatives on shared core subject (e.g. gravity vs gravitational)
+    if substantive_shared:
+        c_roots = {t[:5] for t in c_terms if len(t) >= 5} - {t[:5] for t in shared if len(t) >= 5}
+        p_roots = {t[:5] for t in p_terms if len(t) >= 5} - {t[:5] for t in shared if len(t) >= 5}
+        if c_roots & p_roots:
+            return True
+    if substantive_shared and _has_antonym_conflict(
+        set(re.findall(r"[a-z]+", claim_text.lower())),
+        set(re.findall(r"[a-z]+", passage_text.lower())),
+    ):
+        return True
+    return False
+
+
+def apply_factual_stance_guards(
+    claim_text: str,
+    passage_text: str,
+    *,
+    title: str = "",
+    stance: NewsStanceHint,
+    entailment: float | None = None,
+    contradiction: float | None = None,
+    neutral: float | None = None,
+    explicit_stance: NewsStanceHint | None = None,
+    has_explicit_refute: bool = False,
+) -> NewsStanceHint:
+    """Enforce semantic, temporal, spatial, entity, speculation, and headline-verdict guards."""
+    del entailment, contradiction, neutral
+    if explicit_stance is not None:
+        return explicit_stance
+
+    resolved = stance
+    title_str = title or passage_text
+    if title_str:
+        resolved = respect_news_headline_rating(claim_text, title_str, passage_text, resolved)
+
+    explicit_false_headline = bool(title_str and _headline_declares_false(title_str))
+    explicit_true_headline = bool(title_str and _headline_declares_true(title_str))
+    is_explicit_verdict = explicit_false_headline or explicit_true_headline or has_explicit_refute
+
+    if resolved == "related":
+        return "related"
+
+    if is_open_question(claim_text):
+        return "related"
+
+    # Historical or dated event mismatch must remain neutral unless debunking verbatim claim
+    if different_event_date(claim_text, passage_text) and not explicit_false_headline:
+        return "related"
+    if _CURRENT_CLAIM_TIME_RE.search(claim_text) and (
+        _ARCHIVE_FOOTAGE_RE.search(passage_text)
+        or (
+            re.search(r"\b(?:19\d{2}|20(?:0\d|1\d|2[0-3]))\b", passage_text)
+            and not re.search(r"\b(?:19\d{2}|20(?:0\d|1\d|2[0-3]))\b", claim_text)
+        )
+    ):
+        return "related"
+
+    # Speculative future projections and uncorroborated allegations cannot support or refute facts
+    if (
+        not explicit_false_headline
+        and _SPECULATION_PATTERNS.search(passage_text)
+        and not _SPECULATION_PATTERNS.search(claim_text)
+    ):
+        return "related"
+    if not explicit_false_headline and _ALLEGATION_ONLY_PATTERNS.search(passage_text):
+        return "related"
+
+    # Conflicting named entities/locations cannot corroborate or contradict unrelated targets
+    if not is_explicit_verdict and _has_entity_or_location_conflict(
+        claim_text, passage_text, for_contradiction=(resolved == "contradicting")
+    ):
+        return "related"
+
+    # Unrelated numeric or encyclopedic background cannot stand as a contradiction
+    if resolved == "contradicting" and not explicit_false_headline and not has_explicit_refute:
+        if not _has_contradiction_subject_overlap(claim_text, passage_text):
+            return "related"
+        if _is_approximate_quantity_match(claim_text, passage_text):
+            return "related"
+
+    # Multi-quantity partial claims require coverage of key quantities before corroboration
+    if resolved == "corroborating" and not explicit_true_headline:
+        c_nums = _extract_numeric_tokens(claim_text)
+        if len(c_nums) >= 2:
+            p_nums = _extract_numeric_tokens(passage_text)
+            if len(c_nums & p_nums) < len(c_nums):
+                return "related"
+
+    return resolved
+
+
+_QA_SHORT_ANSWER_RE = re.compile(
+    r"^(.*?\?)\s+(Yes|No)\.?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_qa_premise_for_nli(text: str) -> str:
+    """Clarify bare Yes/No FAQ answers without altering normal declarative passages."""
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    match = _QA_SHORT_ANSWER_RE.match(cleaned)
+    if match is None:
+        return cleaned
+    prefix, ans = match.groups()
+    if ans.lower() == "yes":
+        return f"{prefix} Answer: Yes, confirmed true."
+    return f"{prefix} Answer: No, it is not the case."
+
+
+class CrossEncoderRerankerProtocol(Protocol):
+    def is_available(self) -> bool: ...
+    def score_pairs(self, pairs: Sequence[tuple[str, str]]) -> list[float]: ...
 
 
 def rerank_evidence_passages(
@@ -949,23 +1794,53 @@ def rerank_evidence_passages(
     entities: Sequence[NamedEntity] | None = None,
     limit: int = 8,
     nli_classifier: NLIStancePredictorProtocol | None = None,
+    sentence_embedder: SentenceEmbedderProtocol | None = None,
+    cross_encoder_reranker: CrossEncoderRerankerProtocol | None = None,
 ) -> list[EvidencePassage]:
-    """Score retrieved passages via BM25 + entity coverage, deduplicate via MMR, and assign IDs."""
+    """Rank evidence, group related stories, and score stance against the matched claim."""
     if not candidates or not claims:
         return []
 
-    corpus_texts = [f"{cand.title} {cand.snippet}" for cand in candidates]
+    corpus_texts = [_candidate_text(cand.title, cand.snippet) for cand in candidates]
+    corpus_terms = [set(tokenize_terms(text)) for text in corpus_texts]
+    story_keys = [cand.url or f"{cand.publisher}:{cand.title.casefold()}" for cand in candidates]
     claim_term_sets = [tokenize_terms(claim_text) for claim_text, _ in claims]
     entity_terms = {tok for ent in (entities or ()) for tok in tokenize_terms(ent.text)}
 
+    embedder = _select_sentence_embedder(sentence_embedder, nli_classifier)
+    events = None
+    semantic_floor = 0.50
+    if embedder is not None:
+        try:
+            vectors = embedder.embed_texts([*(claim for claim, _ in claims), *corpus_texts])
+            if len(vectors) == len(claims) + len(corpus_texts):
+                semantic_floor = float(getattr(embedder, "semantic_floor", 0.50))
+                events = cluster_events(
+                    vectors[: len(claims)],
+                    vectors[len(claims) :],
+                    corpus_texts,
+                    story_keys,
+                    corpus_terms,
+                    center_embeddings=bool(getattr(embedder, "embedding_centering", False)),
+                )
+            else:
+                logger.warning("Event grouping skipped: embedder returned misaligned vectors.")
+        except ModelChecksumError:
+            raise
+        except Exception as exc:
+            logger.warning("Event grouping unavailable.", extra={"error_type": type(exc).__name__})
+
+    clusters = dict(zip(story_keys, events.groups, strict=True)) if events is not None else {}
+    use_centering = bool(getattr(embedder, "embedding_centering", False)) if embedder else False
     per_claim_bm25 = [compute_bm25_scores(q_terms, corpus_texts) for q_terms in claim_term_sets]
 
-    scored_rows: list[tuple[float, int, NewsStanceHint, RawCandidatePassage]] = []
+    scored_rows: list[tuple[float, int, NewsStanceHint, float | None, RawCandidatePassage]] = []
     for cand_idx, cand in enumerate(candidates):
         doc_text = corpus_texts[cand_idx]
-        doc_terms = set(tokenize_terms(doc_text))
+        doc_terms = corpus_terms[cand_idx]
         best_claim_idx = 0
         best_raw_score = -1.0
+        best_semantic: float | None = None
 
         for claim_idx, q_terms in enumerate(claim_term_sets):
             if not q_terms:
@@ -985,9 +1860,48 @@ def rerank_evidence_passages(
                 0.99,
                 (0.55 * bm25_norm) + (0.24 * coverage) + (0.11 * ent_cov) + prior + claim_weight,
             )
+            semantic_for_claim: float | None = None
+            if events is not None:
+                semantic = float(events.claim_similarity[claim_idx, cand_idx])
+                semantic_for_claim = round(max(0.0, min(1.0, semantic)), 4)
+                scaled_semantic = max(
+                    0.0,
+                    min(1.0, (semantic - semantic_floor) / max(0.05, 1.0 - semantic_floor)),
+                )
+                lexical_support = len(q_set & doc_terms) >= min(2, len(q_set))
+                if lexical_support or (not use_centering and scaled_semantic >= 0.18):
+                    group_bonus = (
+                        0.03 if events.groups[cand_idx] and scaled_semantic >= 0.22 else 0.0
+                    )
+                    combined = min(0.99, combined + (0.24 * scaled_semantic) + group_bonus)
+                if not use_centering and semantic < 0.26:
+                    combined *= 0.65
+
+            if cand.source_type == "wikipedia":
+                title_lower = cand.title.strip().lower()
+                if "(disambiguation)" in title_lower:
+                    combined = max(0.0, combined - 0.22)
+                elif re.fullmatch(r"\d+(?:\s*\([^)]+\))?", title_lower):
+                    combined = max(0.0, combined - 0.30)
+                else:
+                    paren_match = re.search(r"\(([^)]+)\)", cand.title)
+                    if paren_match is not None:
+                        qual_terms = set(tokenize_terms(paren_match.group(1)))
+                        extra_qual = qual_terms - q_set - entity_terms
+                        if extra_qual:
+                            combined = max(0.0, combined - 0.18)
+                    elif (
+                        len(cand.title.strip()) >= 4 and title_lower in claims[claim_idx][0].lower()
+                    ):
+                        combined = min(0.99, combined + 0.10)
+            if cand.explicit_stance is None and different_event_date(
+                claims[claim_idx][0], doc_text
+            ):
+                combined *= 0.72
             if combined > best_raw_score:
                 best_raw_score = combined
                 best_claim_idx = claim_idx
+                best_semantic = semantic_for_claim
 
         best_claim_text = claims[best_claim_idx][0]
         if cand.explicit_stance is not None:
@@ -1001,21 +1915,74 @@ def rerank_evidence_passages(
             )
 
         final_score = round(max(0.05, best_raw_score), 4)
-        if final_score < 0.25 and cand.source_type != "fact_check":
+        if final_score < 0.25:
             continue
-        scored_rows.append((final_score, best_claim_idx, stance, cand))
+        if (
+            cand.explicit_stance is None
+            and not _has_topical_overlap(best_claim_text, doc_text, entities)
+            and (best_semantic is None or best_semantic < semantic_floor)
+        ):
+            continue
+        scored_rows.append((final_score, best_claim_idx, stance, best_semantic, cand))
 
     scored_rows.sort(key=lambda row: row[0], reverse=True)
 
-    # MMR-style duplicate suppression across high-overlap titles/snippets.
-    selected: list[tuple[float, int, NewsStanceHint, RawCandidatePassage]] = []
-    selected_term_sets: list[set[str]] = []
+    # Optional MS-MARCO style cross-encoder passage reranking on top candidates before MMR
+    if (
+        cross_encoder_reranker is not None
+        and len(scored_rows) > 1
+        and cross_encoder_reranker.is_available()
+    ):
+        try:
+            top_k = min(len(scored_rows), max(limit * 3, 18))
+            ce_pairs = [
+                (claims[row[1]][0], _candidate_text(row[4].title, row[4].snippet))
+                for row in scored_rows[:top_k]
+            ]
+            ce_logits = cross_encoder_reranker.score_pairs(ce_pairs)
+            if len(ce_logits) == top_k:
+                reranked_head: list[
+                    tuple[float, int, NewsStanceHint, float | None, RawCandidatePassage]
+                ] = []
+                for row, logit in zip(scored_rows[:top_k], ce_logits, strict=True):
+                    ce_prob = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, float(logit)))))
+                    blended = round(min(0.99, (0.50 * row[0]) + (0.50 * ce_prob)), 4)
+                    reranked_head.append((blended, row[1], row[2], row[3], row[4]))
+                scored_rows = reranked_head + scored_rows[top_k:]
+                scored_rows.sort(key=lambda row: row[0], reverse=True)
+        except Exception as exc:
+            logger.debug(
+                "Cross-encoder reranker skipped cleanly.",
+                extra={"error_type": type(exc).__name__},
+            )
+
+    # MMR-style duplicate suppression across high-overlap snippets while keeping
+    # distinct outlets covering the same event so HDBSCAN can cluster multi-source coverage.
+    selected: list[tuple[float, int, NewsStanceHint, float | None, RawCandidatePassage]] = []
+    selected_entries: list[tuple[set[str], str, str]] = []
+    selected_story_claims: set[tuple[str, int]] = set()
     for row in scored_rows:
-        cand_terms = set(tokenize_terms(f"{row[3].title} {row[3].snippet}"))
-        if any(_jaccard_similarity(cand_terms, prev) >= 0.72 for prev in selected_term_sets):
+        candidate = row[4]
+        doc = _candidate_text(candidate.title, candidate.snippet)
+        cand_terms = set(tokenize_terms(doc))
+        pub_key = (candidate.publisher or candidate.provider or "").casefold()
+        key = (candidate.url or f"{candidate.publisher}:{candidate.title.casefold()}", row[1])
+        if key in selected_story_claims:
+            continue
+        duplicate = False
+        for prev_terms, prev_doc, prev_pub in selected_entries:
+            if different_event_date(doc, prev_doc):
+                continue
+            jaccard = _jaccard_similarity(cand_terms, prev_terms)
+            same_source = bool(pub_key and pub_key == prev_pub)
+            if jaccard >= 0.88 or (same_source and jaccard >= 0.72):
+                duplicate = True
+                break
+        if duplicate:
             continue
         selected.append(row)
-        selected_term_sets.append(cand_terms)
+        selected_entries.append((cand_terms, doc, pub_key))
+        selected_story_claims.add(key)
         if len(selected) >= limit:
             break
 
@@ -1025,25 +1992,142 @@ def rerank_evidence_passages(
             if nli_classifier.is_available():
                 nli_indices: list[int] = []
                 nli_pairs: list[tuple[str, str]] = []
-                for idx, (_score, claim_idx, _stance, cand) in enumerate(selected):
+                for idx, (_score, claim_idx, _stance, sem_score, cand) in enumerate(selected):
                     if cand.explicit_stance is not None:
                         continue
-                    title_clean = cand.title.strip()
-                    snippet_clean = cand.snippet.strip()
-                    premise = (
-                        title_clean
-                        if not snippet_clean or snippet_clean == title_clean
-                        else f"{title_clean}. {snippet_clean}"
+                    claim_text = claims[claim_idx][0]
+                    if is_open_question(claim_text):
+                        continue
+                    body = _candidate_text(cand.title, cand.snippet)
+                    if different_event_date(claim_text, cand.title) or different_event_date(
+                        claim_text, body
+                    ):
+                        continue
+                    if not _has_topical_overlap(claim_text, body, entities):
+                        continue
+                    has_explicit_refute = _headline_declares_false(cand.title) or any(
+                        cue in body.lower() for cue in _REFUTATION_CUES
                     )
+                    if (
+                        events is not None
+                        and not use_centering
+                        and sem_score is not None
+                        and sem_score < 0.36
+                        and not has_explicit_refute
+                    ):
+                        continue
+                    if cand.source_type == "wikipedia":
+                        paren_match = re.search(r"\(([^)]+)\)", cand.title)
+                        if paren_match is not None:
+                            q_set = set(tokenize_terms(claim_text))
+                            qual_terms = set(tokenize_terms(paren_match.group(1)))
+                            if qual_terms - q_set - entity_terms:
+                                continue
+                    if cand.source_type == "news":
+                        lead_title = cand.title.strip().split(".")[0]
+                        cand_low = f"{cand.title} {cand.snippet}".lower()
+                        if "?" in lead_title and not any(
+                            cue in cand_low for cue in _REFUTATION_CUES
+                        ):
+                            continue
+                        nli_premise = _normalize_qa_premise_for_nli(body)
+                        if cand.published_at:
+                            claim_years = set(re.findall(r"\b(?:19|20)\d{2}\b", claim_text))
+                            body_years = set(re.findall(r"\b(?:19|20)\d{2}\b", body))
+                            pub_raw = cand.published_at.strip()
+                            pub_year_match = re.match(r"((?:19|20)\d{2})", pub_raw)
+                            if len(claim_years) == 1 and pub_year_match is not None:
+                                target_year = int(next(iter(claim_years)))
+                                pub_year = int(pub_year_match.group(1))
+                                has_refute = _headline_declares_false(cand.title) or any(
+                                    cue in body.lower() for cue in _REFUTATION_CUES
+                                )
+                                if (
+                                    pub_year > target_year
+                                    and str(target_year) not in body_years
+                                    and not has_refute
+                                ):
+                                    continue
+                            pub_date_match = re.match(r"(\d{4}-\d{2}-\d{2})", pub_raw)
+                            if pub_date_match is not None:
+                                nli_premise = f"Published {pub_date_match.group(1)}. {nli_premise}"
+                    else:
+                        nli_premise = _normalize_qa_premise_for_nli(body)
                     nli_indices.append(idx)
-                    nli_pairs.append((premise, claims[claim_idx][0]))
+                    nli_pairs.append((nli_premise, claim_text))
 
                 if nli_pairs:
                     nli_results = nli_classifier.predict_stance_batch(nli_pairs)
                     if len(nli_results) == len(nli_indices):
                         for pos, nli_score in zip(nli_indices, nli_results, strict=True):
-                            rel_score, claim_idx, _old_stance, cand = selected[pos]
-                            selected[pos] = (rel_score, claim_idx, nli_score.stance, cand)
+                            rel_score, claim_idx, old_stance, sem_score, cand = selected[pos]
+                            body_full = _candidate_text(cand.title, cand.snippet)
+                            doc_low = body_full.lower()
+                            claim_text = claims[claim_idx][0]
+                            claim_raw_words = set(re.findall(r"[a-z]+", claim_text.lower()))
+                            doc_raw_words = set(re.findall(r"[a-z]+", doc_low))
+                            negated_false = any(guard in doc_low for guard in _NEGATED_FALSE_GUARDS)
+                            explicit_neg = (
+                                not negated_false
+                                and (
+                                    _headline_declares_false(cand.title)
+                                    or any(cue in doc_low for cue in _REFUTATION_CUES)
+                                    or _has_antonym_conflict(claim_raw_words, doc_raw_words)
+                                )
+                            )
+                            ent = float(getattr(nli_score, "entailment", 0.0))
+                            con = float(getattr(nli_score, "contradiction", 0.0))
+                            if nli_score.stance in ("corroborating", "contradicting"):
+                                resolved_stance: NewsStanceHint = nli_score.stance
+                                if resolved_stance == "corroborating" and explicit_neg:
+                                    resolved_stance = "related"
+                            else:
+                                has_explicit_neg_signal = explicit_neg or con >= 0.25
+                                if (
+                                    old_stance == "contradicting"
+                                    and ent < 0.35
+                                    and has_explicit_neg_signal
+                                ):
+                                    resolved_stance = "contradicting"
+                                elif (
+                                    old_stance == "corroborating"
+                                    and ent >= 0.22
+                                    and ent > (con + 0.15)
+                                    and rel_score >= 0.35
+                                ):
+                                    resolved_stance = "corroborating"
+                                else:
+                                    resolved_stance = "related"
+                            resolved_stance = apply_factual_stance_guards(
+                                claim_text,
+                                body_full,
+                                title=cand.title,
+                                stance=resolved_stance,
+                                entailment=ent,
+                                contradiction=con,
+                                explicit_stance=cand.explicit_stance,
+                                has_explicit_refute=explicit_neg,
+                            )
+                            nli_conf = float(getattr(nli_score, "confidence", 0.0))
+                            if (
+                                resolved_stance in ("corroborating", "contradicting")
+                                and nli_conf >= 0.75
+                            ):
+                                lifted = round(
+                                    min(
+                                        0.99,
+                                        max(rel_score, (0.45 * rel_score) + (0.55 * nli_conf)),
+                                    ),
+                                    4,
+                                )
+                                if (
+                                    cand.source_type in {"wikipedia", "fact_check"}
+                                    and nli_conf >= 0.85
+                                ):
+                                    lifted = max(lifted, round(min(0.92, 0.90 * nli_conf), 4))
+                                rel_score = lifted
+                            selected[pos] = (rel_score, claim_idx, resolved_stance, sem_score, cand)
+                    selected.sort(key=lambda row: row[0], reverse=True)
         except ModelChecksumError:
             raise
         except Exception as exc:
@@ -1052,9 +2136,18 @@ def rerank_evidence_passages(
                 extra={"error_type": type(exc).__name__},
             )
 
-    passages: list[EvidencePassage] = []
-    for idx, (rel_score, claim_idx, stance, cand) in enumerate(selected, start=1):
-        passages.append(
+    raw_passages_out: list[EvidencePassage] = []
+    for idx, (rel_score, claim_idx, stance, sem_score, cand) in enumerate(selected, start=1):
+        claim_text = claims[claim_idx][0]
+        body_full = _candidate_text(cand.title, cand.snippet)
+        stance = apply_factual_stance_guards(
+            claim_text,
+            body_full,
+            title=cand.title if cand.source_type == "news" else "",
+            stance=stance,
+            explicit_stance=cand.explicit_stance,
+        )
+        raw_passages_out.append(
             EvidencePassage(
                 id=f"E{idx}",
                 source_type=cand.source_type,
@@ -1065,17 +2158,284 @@ def rerank_evidence_passages(
                 publisher=cand.publisher[:255] if cand.publisher else None,
                 published_at=cand.published_at[:64] if cand.published_at else None,
                 relevance_score=rel_score,
+                semantic_score=sem_score,
                 stance=stance,
                 matched_claim_index=claim_idx,
+                event_cluster=clusters.get(cand.url or f"{cand.publisher}:{cand.title.casefold()}"),
                 rating=cand.rating[:255] if cand.rating else None,
             )
         )
+
+    # Drop orphan singleton event IDs after top-N filtering and renumber contiguously 1, 2, ...
+    cluster_counts = Counter(
+        p.event_cluster for p in raw_passages_out if p.event_cluster is not None
+    )
+    cluster_remap: dict[int, int] = {}
+    passages: list[EvidencePassage] = []
+    for passage in raw_passages_out:
+        cid = passage.event_cluster
+        if cid is None or cluster_counts[cid] < 2:
+            cleaned_cid = None
+        else:
+            if cid not in cluster_remap:
+                cluster_remap[cid] = len(cluster_remap) + 1
+            cleaned_cid = cluster_remap[cid]
+        if cleaned_cid != cid:
+            passages.append(passage.model_copy(update={"event_cluster": cleaned_cid}))
+        else:
+            passages.append(passage)
     return passages
+
+
+def _select_best_evidence_sentence(claim_text: str, snippet: str) -> str:
+    """Pick the highest-overlap sentence from a passage snippet for grounded synthesis."""
+    cleaned = re.sub(r"\s+", " ", snippet).strip()
+    if not cleaned:
+        return ""
+    sentences = split_candidate_sentences(cleaned, minimum_chars=15)
+    if not sentences:
+        return cleaned[:280].rstrip()
+
+    claim_terms = set(tokenize_terms(claim_text))
+    best = sentences[0]
+    best_key = (-1, -len(best))
+    for sent in sentences:
+        overlap = len(claim_terms & set(tokenize_terms(sent)))
+        score_key = (overlap, min(len(sent), 240))
+        if score_key > best_key:
+            best_key = score_key
+            best = sent
+    if len(best) > 280:
+        return best[:277].rstrip() + "..."
+    return best
+
+
+def _unique_evidence_count(
+    passages: Sequence[EvidencePassage], stance: NewsStanceHint | None = None
+) -> int:
+    seen: set[str] = set()
+    for passage in passages:
+        if stance is not None and passage.stance != stance:
+            continue
+        seen.add(passage.url or f"{passage.publisher}:{passage.title.casefold()}")
+    return len(seen)
+
+
+_WAYBACK_HOST_RE = re.compile(
+    r"^/(?:web/\d+(?:[a-z_]+)?)/(https?://.+)$",
+    re.IGNORECASE,
+)
+
+
+def _effective_citation_host(raw_url: str) -> str | None:
+    """Resolve HTTP(S) host while unwrapping Wayback/archive mirror paths."""
+    try:
+        parsed = urlsplit(raw_url)
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").removeprefix("www.")
+    if parsed.scheme not in {"http", "https"} or not host or parsed.username is not None:
+        return None
+    if host in {"web.archive.org", "archive.ph", "archive.is", "archive.today"}:
+        full_tail = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        inner_match = _WAYBACK_HOST_RE.match(full_tail)
+        if inner_match is not None:
+            try:
+                inner = urlsplit(inner_match.group(1))
+                inner_host = (inner.hostname or "").removeprefix("www.")
+                if inner.scheme in {"http", "https"} and inner_host and inner.username is None:
+                    return inner_host
+            except ValueError:
+                pass
+    return host
+
+
+def _has_decisive_citations(claim: str, passages: Sequence[EvidencePassage]) -> bool:
+    """Require a closely matched published rating or two distinct, well-matched documents."""
+    claim_terms = set(tokenize_terms(claim))
+    sources: list[tuple[str, str, set[str], float]] = []
+    for passage in passages:
+        if passage.relevance_score < 0.42 or not passage.url:
+            continue
+        host = _effective_citation_host(passage.url)
+        if not host or host == "news.google.com":
+            continue
+        if passage.source_type == "fact_check" and passage.relevance_score >= 0.55:
+            match = re.match(r'Claim checked: "([^"]+)"', passage.snippet)
+            if (
+                match
+                and normalize_fact_check_rating(passage.rating) == passage.stance
+                and _jaccard_similarity(claim_terms, set(tokenize_terms(match[1]))) >= 0.80
+            ):
+                return True
+        raw_pub = (passage.publisher or "").strip()
+        if not raw_pub or raw_pub.casefold() in {"web.archive.org", "archive.today", "archive.is"}:
+            publisher = host.casefold()
+        else:
+            publisher = " ".join(raw_pub.casefold().split())
+        passage_terms = set(tokenize_terms(passage.snippet))
+        if not passage_terms:
+            continue
+        if any(
+            host == old_host
+            or publisher == old_publisher
+            or _jaccard_similarity(passage_terms, old_terms) >= 0.82
+            for old_host, old_publisher, old_terms, _ in sources
+        ):
+            continue
+        sources.append((host, publisher, passage_terms, float(passage.relevance_score)))
+    return len(sources) >= 2 and max((rel for _, _, _, rel in sources), default=0.0) >= 0.60
+
+
+def compute_calibrated_verification_confidence(
+    claims: Sequence[ClaimVerificationItem],
+    passages: Sequence[EvidencePassage],
+    overall_verdict: EvidenceVerdict,
+) -> float | None:
+    """Compute empirically bounded confidence for decisive/contested verification verdicts.
+
+    Returns ``None`` for ``unverified`` outcomes so uncertain or insufficient-evidence
+    investigations never display fabricated probability scores.
+    """
+    if overall_verdict == "unverified" or not passages:
+        return None
+    if overall_verdict == "contested":
+        sup_rels = [p.relevance_score for p in passages if p.stance == "corroborating"]
+        con_rels = [p.relevance_score for p in passages if p.stance == "contradicting"]
+        if not sup_rels or not con_rels:
+            return 0.45
+        strength = 0.5 * (max(sup_rels) + max(con_rels))
+        return round(min(0.58, max(0.40, 0.35 + 0.25 * strength)), 4)
+
+    target_stance: NewsStanceHint = (
+        "contradicting" if overall_verdict == "refuted" else "corroborating"
+    )
+    confirming = [
+        p for p in passages if p.stance == target_stance and p.relevance_score >= 0.42
+    ]
+    if not confirming:
+        return None
+
+    distinct_hosts = {
+        h
+        for p in confirming
+        if p.url and (h := _effective_citation_host(p.url)) and h != "news.google.com"
+    }
+    max_rel = max(p.relevance_score for p in confirming)
+    has_fc = any(p.source_type == "fact_check" and p.relevance_score >= 0.60 for p in confirming)
+
+    # Calibrated around empirical decisive precision (~0.89 on clean multi-source corroboration)
+    logit = (
+        1.55
+        + 0.32 * min(3, max(0, len(distinct_hosts) - 1))
+        + 0.45 * (max_rel - 0.65)
+        + (0.55 if has_fc else 0.0)
+        - (0.65 if overall_verdict == "partially_supported" else 0.0)
+    )
+    prob = 1.0 / (1.0 + math.exp(-max(-6.0, min(6.0, logit))))
+    if claims and overall_verdict == "partially_supported":
+        supported_frac = sum(1 for c in claims if c.status == "supported") / max(1, len(claims))
+        prob = min(prob, 0.62 + 0.22 * supported_frac)
+    return round(min(0.94, max(0.58, prob)), 4)
+
+
+def build_event_clusters(
+    claims: list[tuple[str, float]],
+    passages: Sequence[EvidencePassage],
+    *,
+    cluster_coherence: Mapping[int, float] | None = None,
+) -> list[EventClusterSummary]:
+    """Build structured event/narrative summaries from HDBSCAN-clustered evidence passages."""
+    grouped: dict[int, list[EvidencePassage]] = {}
+    for passage in passages:
+        if passage.event_cluster is not None:
+            grouped.setdefault(passage.event_cluster, []).append(passage)
+
+    if not grouped:
+        return []
+
+    lead_claim = claims[0][0] if claims else ""
+    summaries: list[EventClusterSummary] = []
+    for cluster_id in sorted(grouped):
+        members = grouped[cluster_id]
+        anchor = max(members, key=lambda p: p.relevance_score)
+        raw_title = re.sub(r"\s+", " ", anchor.title).strip()
+        if anchor.publisher and raw_title.endswith(f" - {anchor.publisher}"):
+            raw_title = raw_title[: -len(f" - {anchor.publisher}")].strip()
+        label = (raw_title or anchor.provider or f"Event cluster {cluster_id}")[:300]
+
+        combined_text = " ".join(_candidate_text(p.title, p.snippet) for p in members)
+        explicit_date = extract_primary_event_date(combined_text)
+        # Bare years inside long background articles (e.g., "IHR 2005") can misdate 2026 news;
+        # prefer full dates or month-year from text, then publication date, then bare year.
+        pub_dates = sorted(
+            p.published_at[:10] for p in members if p.published_at and len(p.published_at) >= 10
+        )
+        if explicit_date and "-" in explicit_date:
+            event_date = explicit_date
+        elif pub_dates:
+            event_date = pub_dates[0]
+        else:
+            event_date = explicit_date
+
+        stances = {p.stance for p in members}
+        if "corroborating" in stances and "contradicting" in stances:
+            cluster_stance: EventClusterStance = "contested"
+        elif "contradicting" in stances:
+            cluster_stance = "contradicting"
+        elif "corroborating" in stances:
+            cluster_stance = "corroborating"
+        else:
+            cluster_stance = "related"
+
+        publishers = list(
+            dict.fromkeys(
+                (p.publisher or p.provider).strip()[:120]
+                for p in members
+                if (p.publisher or p.provider)
+            )
+        )[:6]
+        source_count = _unique_evidence_count(members)
+
+        coherence: float | None = None
+        if cluster_coherence and cluster_id in cluster_coherence:
+            coherence = round(max(0.0, min(1.0, float(cluster_coherence[cluster_id]))), 4)
+        else:
+            sem_vals = [p.semantic_score for p in members if p.semantic_score is not None]
+            if sem_vals:
+                coherence = round(sum(sem_vals) / len(sem_vals), 4)
+            else:
+                coherence = round(sum(p.relevance_score for p in members) / len(members), 4)
+
+        best_sent = _select_best_evidence_sentence(
+            claims[anchor.matched_claim_index][0]
+            if anchor.matched_claim_index is not None and anchor.matched_claim_index < len(claims)
+            else lead_claim,
+            anchor.snippet,
+        )
+
+        summaries.append(
+            EventClusterSummary(
+                cluster_id=cluster_id,
+                label=label,
+                event_date=event_date[:64] if event_date else None,
+                stance=cluster_stance,
+                passage_ids=[p.id for p in members[:12]],
+                source_count=source_count,
+                publishers=publishers,
+                coherence_score=coherence,
+                summary=best_sent[:500] if best_sent else None,
+            )
+        )
+    return summaries[:8]
 
 
 def evaluate_claims_and_synthesize(
     claims: list[tuple[str, float]],
     passages: Sequence[EvidencePassage],
+    *,
+    event_clusters: Sequence[EventClusterSummary] | None = None,
+    enable_decisive_verdicts: bool = True,
 ) -> tuple[list[ClaimVerificationItem], EvidenceVerdict, float | None, str | None]:
     """Aggregate passage stances per claim and synthesize a strictly grounded RAG summary."""
     if not claims:
@@ -1088,26 +2448,24 @@ def evaluate_claims_and_synthesize(
 
     for claim_idx, (claim_text, cw_score) in enumerate(claims):
         linked = [p for p in passages if p.matched_claim_index == claim_idx]
-        if not linked and claim_idx == 0:
-            linked = [p for p in passages if p.relevance_score >= 0.35][:3]
-
-        sup = [p for p in linked if p.stance == "corroborating" and p.relevance_score >= 0.32]
-        con = [p for p in linked if p.stance == "contradicting"]
+        verdict_evidence = [p for p in linked if p.relevance_score >= 0.32]
+        sup = [p for p in verdict_evidence if p.stance == "corroborating"]
+        con = [p for p in verdict_evidence if p.stance == "contradicting"]
         rel = [p for p in linked if p not in sup and p not in con]
 
         if con and sup:
             c_status: ClaimVerificationStatus = "contested"
             contested_count += 1
-        elif con:
+        elif enable_decisive_verdicts and _has_decisive_citations(claim_text, con):
             c_status = "refuted"
             refuted_count += 1
-        elif sup:
+        elif enable_decisive_verdicts and _has_decisive_citations(claim_text, sup):
             c_status = "supported"
             supported_count += 1
         else:
             c_status = "unverified"
 
-        evidence_ids = [p.id for p in linked[:4]]
+        evidence_ids = list(dict.fromkeys(p.id for p in [*sup[:1], *con[:1], *linked]))[:4]
         refs = ", ".join(f"[{eid}]" for eid in evidence_ids)
         if c_status == "refuted":
             rationale = (
@@ -1118,12 +2476,22 @@ def evaluate_claims_and_synthesize(
         elif c_status == "contested":
             rationale = (
                 f"Conflicting signals across retrieved evidence ({refs}): "
-                f"{len(sup)} supporting vs. {len(con)} contradicting."
+                f"{_unique_evidence_count(sup)} supporting and "
+                f"{_unique_evidence_count(con)} contradicting document(s)."
             )
         elif c_status == "supported":
             rationale = (
-                f"Corroborated across {len(sup)} retrieved passage(s) ({refs}) with no "
-                "contradicting findings."
+                f"Retrieved {len(sup)} supporting passage(s) ({refs}) "
+                f"from {_unique_evidence_count(sup)} document(s)."
+            )
+        elif sup or con:
+            rationale = (
+                f"Retrieved passages with a possible stance ({refs}). "
+                "Automatic decisive assessments are disabled in this environment."
+                if not enable_decisive_verdicts
+                else f"Retrieved passages with a possible stance ({refs}). "
+                "The citations did not meet the corroboration requirement "
+                "for a decisive assessment."
             )
         elif refs:
             rationale = (
@@ -1168,16 +2536,20 @@ def evaluate_claims_and_synthesize(
             ),
         )
 
-    avg_top_rel = sum(p.relevance_score for p in passages[:3]) / min(3, len(passages))
-    source_diversity = len({p.provider for p in passages})
-    fact_check_bonus = 0.14 if any(p.source_type == "fact_check" for p in passages) else 0.0
-    confidence = round(
-        min(0.95, max(0.18, (0.58 * avg_top_rel) + (0.09 * source_diversity) + fact_check_bonus)),
-        4,
-    )
+    cluster_ids = {p.event_cluster for p in passages if p.event_cluster is not None}
 
     lead_refs = ", ".join(f"[{p.id}]" for p in passages[:3])
-    providers = ", ".join(dict.fromkeys(p.provider for p in passages[:4]))
+    providers = ", ".join(dict.fromkeys((p.publisher or p.provider) for p in passages[:4]))
+    if event_clusters:
+        total_clustered_sources = sum(cluster.source_count for cluster in event_clusters)
+        event_note = (
+            f" Grouped into {len(event_clusters)} event cluster(s) "
+            f"across {total_clustered_sources} source(s)."
+        )
+    elif len(cluster_ids) > 1:
+        event_note = f" Evidence spans {len(cluster_ids)} distinct event cluster(s)."
+    else:
+        event_note = ""
     top_p = passages[0]
     lead_note = (
         f"Top match [{top_p.id}] ({top_p.publisher or top_p.provider}"
@@ -1187,17 +2559,30 @@ def evaluate_claims_and_synthesize(
 
     if overall == "refuted":
         verdict_phrase = "Retrieved sources refute or contradict the primary claim(s)"
+        anchor_passage = next((p for p in passages if p.stance == "contradicting"), top_p)
     elif overall == "contested":
         verdict_phrase = "Retrieved sources present conflicting evidence across claims"
+        anchor_passage = top_p
     elif overall == "supported":
         verdict_phrase = "Retrieved sources corroborate the extracted claim(s)"
+        anchor_passage = next((p for p in passages if p.stance == "corroborating"), top_p)
     elif overall == "partially_supported":
         verdict_phrase = "Retrieved sources corroborate at least one extracted claim"
+        anchor_passage = next((p for p in passages if p.stance == "corroborating"), top_p)
     else:
         verdict_phrase = "Retrieved sources provide background context without direct confirmation"
+        anchor_passage = top_p
+
+    best_sent = _select_best_evidence_sentence(claims[0][0], anchor_passage.snippet)
+    evidence_quote = (
+        f" Key evidence [{anchor_passage.id}] "
+        f'({anchor_passage.publisher or anchor_passage.provider}): "{best_sent}"'
+        if best_sent
+        else ""
+    )
 
     summary = (
         f"{verdict_phrase} across {len(passages)} ranked passage(s) from {providers} "
-        f"({lead_refs}). {lead_note}."
+        f"({lead_refs}). {lead_note}.{event_note}{evidence_quote}"
     )[:1500]
-    return claim_items, overall, confidence, summary
+    return claim_items, overall, None, summary

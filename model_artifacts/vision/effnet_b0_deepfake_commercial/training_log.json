@@ -1,0 +1,49 @@
+{
+  "model_id": "efficientnet-b0-deepfake-commercial",
+  "version": "1.0.0",
+  "task": "deepfake",
+  "architecture": "torchvision_efficientnet_b0",
+  "base_model": "torchvision/efficientnet_b0",
+  "device": "cpu",
+  "seed": 42,
+  "started_at": "2026-12-09T15:06:11.580406+00:00",
+  "finished_at": "2026-12-09T15:16:38.524828+00:00",
+  "torch_version": "2.15.0+cpu",
+  "torchvision_version": "0.29.2+cpu",
+  "split_sizes": {
+    "train": 1502,
+    "valid": 298,
+    "test": 120
+  },
+  "train_label_distribution": {
+    "authentic": 751,
+    "deepfake": 751
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 0.256246,
+      "valid_accuracy": 0.996644,
+      "valid_macro_f1": 0.996644
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.0659,
+      "valid_accuracy": 1.0,
+      "valid_macro_f1": 1.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.039133,
+      "valid_accuracy": 1.0,
+      "valid_macro_f1": 1.0
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.026284,
+      "valid_accuracy": 1.0,
+      "valid_macro_f1": 1.0
+    }
+  ],
+  "best_valid_macro_f1": 1.0
+}

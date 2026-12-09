@@ -17,21 +17,9 @@ function lazyPage<
   });
 }
 
-const TextAnalysisPage = lazyPage(
-  () => import("../pages/TextAnalysisPage"),
-  "TextAnalysisPage",
-);
-const UrlAnalysisPage = lazyPage(
-  () => import("../pages/UrlAnalysisPage"),
-  "UrlAnalysisPage",
-);
-const ImageAnalysisPage = lazyPage(
-  () => import("../pages/ImageAnalysisPage"),
-  "ImageAnalysisPage",
-);
-const VideoAnalysisPage = lazyPage(
-  () => import("../pages/VideoAnalysisPage"),
-  "VideoAnalysisPage",
+const AnalysisWorkspacePage = lazyPage(
+  () => import("../pages/AnalysisWorkspacePage"),
+  "AnalysisWorkspacePage",
 );
 const AnalysisResultsPage = lazyPage(
   () => import("../pages/AnalysisResultsPage"),
@@ -48,6 +36,14 @@ const HistoryPage = lazyPage(
 const AboutProjectPage = lazyPage(
   () => import("../pages/AboutProjectPage"),
   "AboutProjectPage",
+);
+const AccountPage = lazyPage(
+  () => import("../pages/AccountPage"),
+  "AccountPage",
+);
+const IntelligencePage = lazyPage(
+  () => import("../pages/IntelligencePage"),
+  "IntelligencePage",
 );
 
 function RouteElement({ component: Component }: { component: ComponentType }) {
@@ -71,22 +67,18 @@ export function AppRoutes() {
       <Route element={<DashboardLayout />}>
         <Route path="/" element={<OverviewDashboardPage />} />
         <Route path="/workspace" element={<Navigate to="/" replace />} />
+        <Route path="/verify" element={<Navigate to="/analyze" replace />} />
         <Route
-          path="/analyze/text"
-          element={<RouteElement component={TextAnalysisPage} />}
+          path="/analyze"
+          element={<RouteElement component={AnalysisWorkspacePage} />}
         />
-        <Route
-          path="/analyze/url"
-          element={<RouteElement component={UrlAnalysisPage} />}
-        />
-        <Route
-          path="/analyze/image"
-          element={<RouteElement component={ImageAnalysisPage} />}
-        />
-        <Route
-          path="/analyze/video"
-          element={<RouteElement component={VideoAnalysisPage} />}
-        />
+        {["text", "url", "image", "video"].map((mode) => (
+          <Route
+            key={mode}
+            path={"/analyze/" + mode}
+            element={<Navigate to={"/analyze?mode=" + mode} replace />}
+          />
+        ))}
         <Route
           path="/results"
           element={<RouteElement component={AnalysisResultsPage} />}
@@ -106,6 +98,14 @@ export function AppRoutes() {
         <Route
           path="/about"
           element={<RouteElement component={AboutProjectPage} />}
+        />
+        <Route
+          path="/account"
+          element={<RouteElement component={AccountPage} />}
+        />
+        <Route
+          path="/intelligence"
+          element={<RouteElement component={IntelligencePage} />}
         />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

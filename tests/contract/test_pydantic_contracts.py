@@ -8,7 +8,12 @@ from app import schemas as backend_schemas
 from pydantic import ValidationError
 
 from shared import contracts as shared_contracts
-from shared.constants import MAX_IMAGE_SIZE_BYTES, MAX_TEXT_CHARS, MAX_VIDEO_SIZE_BYTES
+from shared.constants import (
+    MAX_IMAGE_SIZE_BYTES,
+    MAX_TEXT_CHARS,
+    MAX_VIDEO_DURATION_SECONDS,
+    MAX_VIDEO_SIZE_BYTES,
+)
 from shared.contracts import (
     DEFAULT_AI_DISCLAIMER,
     NON_PREDICTIVE_MODULE_STATUSES,
@@ -389,16 +394,18 @@ def test_analysis_request_and_strict_extra_forbid() -> None:
             ),
         )
 
+    clip = MediaInputMetadata(
+        filename="clip.mp4",
+        mime_type="video/mp4",
+        size_bytes=MAX_VIDEO_SIZE_BYTES,
+        duration_seconds=MAX_VIDEO_DURATION_SECONDS,
+    )
+    assert AnalysisRequest(input_type=InputType.VIDEO, media=clip).media == clip
+
     with pytest.raises(ValidationError):
-        AnalysisRequest(
-            input_type=InputType.VIDEO,
-            media=MediaInputMetadata(
-                filename="clip.mp4",
-                mime_type="video/mp4",
-                size_bytes=MAX_VIDEO_SIZE_BYTES,
-                duration_seconds=61.0,
-            ),
-        )
+        oversized = clip.model_dump()
+        oversized["duration_seconds"] = MAX_VIDEO_DURATION_SECONDS + 1
+        AnalysisRequest(input_type=InputType.VIDEO, media=MediaInputMetadata(**oversized))
 
     with pytest.raises(ValidationError):
         AnalysisRequest.model_validate(

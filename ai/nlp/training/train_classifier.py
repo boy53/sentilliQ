@@ -213,6 +213,13 @@ def train_from_config(
             total_loss += float(raw_loss.detach().cpu().item())
             batches_run += 1
 
+            if batch_step == 1 or batch_step % 25 == 0 or batch_step == batches_per_epoch:
+                print(
+                    f"Epoch {epoch_idx}/{num_epochs} batch {batch_step}/{batches_per_epoch}: "
+                    f"train_loss={total_loss / batches_run:.4f}",
+                    flush=True,
+                )
+
             is_step_boundary = (batch_step % grad_accum == 0) or (batch_step == batches_per_epoch)
             if is_step_boundary:
                 if scaler is not None:

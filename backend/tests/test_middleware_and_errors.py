@@ -312,6 +312,7 @@ def test_per_ip_rate_limit_blocks_31st_analyze_request_with_429() -> None:
         cors_origins=["https://sentilliq.netlify.app"],
         database_url="postgresql://postgres:postgres@127.0.0.1:5432/misinfo_db",
         verify_model_checksums_on_startup=False,
+        allow_public_verification=True,
     )
     assert settings.analyze_rate_limit_requests == 30
     assert settings.analyze_rate_limit_window_seconds == 60
@@ -331,11 +332,8 @@ def test_per_ip_rate_limit_blocks_31st_analyze_request_with_429() -> None:
     def analyze_ping() -> dict[str, bool]:
         return {"ok": True}
 
-    with TestClient(app) as client:
-        headers_ip_a = {
-            "X-Forwarded-For": "203.0.113.10",
-            "Origin": "https://sentilliq.netlify.app",
-        }
+    with TestClient(app, client=("203.0.113.10", 50000)) as client:
+        headers_ip_a = {"Origin": "https://sentilliq.netlify.app"}
         for _ in range(30):
             resp = client.post("/api/v1/analyze/ping", headers=headers_ip_a)
             assert resp.status_code == 200
@@ -352,18 +350,23 @@ def test_per_ip_rate_limit_blocks_31st_analyze_request_with_429() -> None:
         assert parsed.error.code == ErrorCode.RATE_LIMIT_EXCEEDED
         assert parsed.error.retryable is True
 
-        # Non-analyze GET endpoints and distinct client IPs are not blocked.
         health_resp = client.get("/api/v1/health/live", headers=headers_ip_a)
         assert health_resp.status_code == 200
 
-        other_ip_resp = client.post(
-            "/api/v1/analyze/ping",
-            headers={"X-Forwarded-For": "198.51.100.77"},
+        blocked_verification = client.post(
+            "/api/v1/verify",
+            json={"claim": "The report can be verified."},
+            headers={**headers_ip_a, "X-Forwarded-For": "198.51.100.77"},
         )
-        assert other_ip_resp.status_code == 200
+        assert blocked_verification.status_code == 429
+        assert blocked_verification.json()["error"]["code"] == ErrorCode.RATE_LIMIT_EXCEEDED
 
-        disallowed_origin = client.post(
-            "/api/v1/analyze/ping",
-            headers={"X-Forwarded-For": "198.51.100.77", "Origin": "https://evil.example.com"},
-        )
-        assert disallowed_origin.headers.get("access-control-allow-origin") is None
+        with TestClient(app, client=("198.51.100.77", 50001)) as other_client:
+            invalid_verification = other_client.post("/api/v1/verify", json={})
+            assert invalid_verification.status_code == 422
+
+            other_ip_resp = other_client.post(
+                "/api/v1/analyze/ping", headers={"Origin": "https://evil.example.com"}
+            )
+            assert other_ip_resp.status_code == 200
+            assert other_ip_resp.headers.get("access-control-allow-origin") is None

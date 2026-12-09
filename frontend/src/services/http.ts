@@ -3,6 +3,7 @@ import axios, {
   AxiosHeaders,
   type InternalAxiosRequestConfig,
 } from "axios";
+import { getSelectedWorkspace } from "./workspaceSelection";
 
 export const API_TIMEOUTS = {
   DEFAULT: 30_000,
@@ -51,6 +52,7 @@ export const API_BASE_URL = resolveApiBaseUrl(
 
 export const httpClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   timeout: resolveDefaultTimeoutMs(import.meta.env.VITE_API_TIMEOUT_MS),
   transitional: {
     clarifyTimeoutError: true,
@@ -87,6 +89,13 @@ httpClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
   if (!headers.has("X-Request-ID")) {
     headers.set("X-Request-ID", generateRequestId());
+  }
+  const workspace = getSelectedWorkspace();
+  if (
+    workspace &&
+    (config.url?.startsWith("/analyze/") || config.url?.startsWith("/analyses"))
+  ) {
+    headers.set("X-Workspace-ID", workspace);
   }
 
   if (typeof FormData !== "undefined" && config.data instanceof FormData) {

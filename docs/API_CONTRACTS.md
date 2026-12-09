@@ -162,6 +162,9 @@ Every AI module attaches provenance metadata for reproducibility and thesis audi
 | `MEDIA_SIGNATURE_MISMATCH` | `422` | `false` | Magic bytes do not match declared extension/MIME. |
 | `VIDEO_DURATION_EXCEEDED` | `422` | `false` | `ffprobe` duration exceeds `60` seconds. |
 | `ANALYSIS_NOT_FOUND` | `404` | `false` | Unknown `analysis_id`. |
+| `AUTHENTICATION_REQUIRED` | `401` | `false` | An active session is required. |
+| `ACCESS_DENIED` | `403` | `false` | The current role lacks permission. |
+| `CONFLICT` | `409` | `false` | The requested change conflicts with existing access records. |
 | `MODEL_UNAVAILABLE` | `503` | `true` | Requested model weights or inference worker unavailable. |
 | `INFERENCE_TIMEOUT` | `504` | `true` | Inference exceeded execution timeout. |
 | `INFERENCE_FAILURE` | `500` | `true` | Unhandled inference runtime error. |

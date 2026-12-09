@@ -532,7 +532,7 @@ def test_database_failures_and_unhandled_error_sanitization(
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
             ready = client.get("/api/v1/health/ready")
-            assert ready.status_code == 200
+            assert ready.status_code == 503
             assert ready.json()["status"] == "degraded"
             assert ready.json()["checks"]["model_registry"] == "missing"
 

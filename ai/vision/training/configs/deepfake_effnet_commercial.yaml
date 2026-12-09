@@ -1,0 +1,40 @@
+# Commercial MIT deepfake face detector on EfficientNet-B0 aligned with YuNet face crops.
+# Trained on Sowaiba01/Deepfake (MIT, paired face swaps), strictly grouped by target_face identity.
+
+task: deepfake
+architecture: torchvision_efficientnet_b0
+model_id: efficientnet-b0-deepfake-commercial
+version: "1.0.0"
+base_model: torchvision/efficientnet_b0
+pretrained_backbone: true
+
+dataset:
+  manifest_path: datasets/processed/vision_deepfake_commercial/manifest.jsonl
+  require_disjoint_groups: true
+
+labels:
+  - authentic
+  - deepfake
+
+label_polarity:
+  authentic: authentic
+  deepfake: deepfake
+
+input_size: 224
+batch_size: 32
+eval_batch_size: 32
+epochs: 5
+learning_rate: 2.5e-4
+weight_decay: 0.01
+grad_clip: 1.0
+jpeg_aug_quality_range:
+  - 40
+  - 95
+seed: 42
+class_weighting: true
+early_stopping_patience: 2
+device: cpu
+
+license: "BSD-3-Clause (torchvision EfficientNet-B0); MIT (Sowaiba01/Deepfake)"
+training_datasets:
+  - "Sowaiba01/Deepfake paired real vs inswapper_128 face swaps (MIT)"

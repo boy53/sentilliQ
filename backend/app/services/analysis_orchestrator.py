@@ -42,6 +42,7 @@ from app.schemas.analysis import (
 )
 from app.schemas.errors import ErrorCode, ErrorDetail
 from app.schemas.history import AnalysisHistory, AnalysisHistoryQuery
+from app.services.cross_modal import compute_cross_modal_consistency
 from app.services.media_staging import (
     cleanup_persisted_artifacts,
     compute_submission_sha256,
@@ -51,6 +52,7 @@ from app.services.media_staging import (
     verify_and_inspect_image_bytes,
     verify_video_magic_bytes,
 )
+from app.services.news_scraper import PublisherNewsScraper
 from app.services.ocr_nlp_handoff import select_forwardable_ocr_text
 from app.services.url_fetcher import UrlFetcherService, validate_and_normalize_url
 from app.services.verification_service import (
@@ -116,7 +118,7 @@ def _make_failure_error(exc: Exception) -> ErrorDetail:
         )
     return ErrorDetail(
         code=ErrorCode.INFERENCE_FAILURE,
-        message=(str(exc) or type(exc).__name__)[:500],
+        message=f"Module execution failed ({type(exc).__name__}).",
         retryable=True,
     )
 
@@ -202,10 +204,32 @@ def _merge_verification_findings(
     fusion_res: FusionResult,
     verification: EvidenceVerificationResult,
 ) -> FusionResult:
-    extra = build_verification_key_findings(verification)
-    if not extra:
+    """Attach retrieved-evidence findings without changing the forensic assessment."""
+    findings = list(build_verification_key_findings(verification))
+    if fusion_res.overall_risk_score is not None:
+        if (
+            verification.overall_verdict == "supported"
+            and fusion_res.overall_risk_score >= 0.70
+        ):
+            findings.append(
+                "Cross-check note: stylistic/forensic indicators scored elevated risk while "
+                "external evidence supported the claim; verify primary citations."
+            )
+        elif (
+            verification.overall_verdict == "refuted"
+            and fusion_res.overall_risk_score < 0.40
+        ):
+            findings.append(
+                "Cross-check note: surface phrasing appeared formal, yet retrieved external "
+                "sources contradict the factual claim."
+            )
+        elif verification.overall_verdict == "contested":
+            findings.append(
+                "Cross-check note: external sources disagree; treat factual claim as contested."
+            )
+    if not findings:
         return fusion_res
-    merged = list(dict.fromkeys([*fusion_res.key_findings, *extra]))[:10]
+    merged = list(dict.fromkeys([*findings, *fusion_res.key_findings]))[:10]
     return fusion_res.model_copy(update={"key_findings": merged})
 
 
@@ -242,6 +266,7 @@ class AnalysisOrchestrator:
         url_fetcher: UrlFetcherService | None = None,
         verification_service: EvidenceVerificationService | None = None,
         session_provider: Callable[[], AbstractContextManager[Session]] | None = None,
+        sentence_embedder: object | None = None,
     ) -> None:
         self._settings = settings
         self._nlp = nlp_service
@@ -279,10 +304,21 @@ class AnalysisOrchestrator:
             ),
             enable_wikipedia_rag=settings.verification_allow_live and settings.enable_wikipedia_rag,
             enable_open_news_rag=settings.verification_allow_live and settings.enable_open_news_rag,
+            enable_adaptive_news=settings.verification_allow_live and settings.enable_open_news_rag,
             cache_ttl_seconds=settings.verification_cache_ttl_seconds,
             cache_max_entries=settings.verification_cache_max_entries,
+            publisher_scraper=(
+                PublisherNewsScraper(timeout_seconds=settings.verification_timeout_seconds)
+                if settings.verification_allow_live and settings.enable_open_news_rag
+                else None
+            ),
         )
         self._session_provider = session_provider
+        self._sentence_embedder = (
+            sentence_embedder
+            if sentence_embedder is not None
+            else getattr(self._verification, "_sentence_embedder", None)
+        )
 
     def _run_verification_safely(
         self,
@@ -849,12 +885,18 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
 
+        cross_modal_res = compute_cross_modal_consistency(
+            primary_text=cleaned_caption,
+            ocr_res=ocr_res,
+            geo_res=geo_res,
+            sentence_embedder=self._sentence_embedder,
+        )
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
             vision=vision_res,
             ocr=ocr_res,
             geolocation=geo_res,
-            cross_modal=None,
+            cross_modal=cross_modal_res,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
         )
         fusion_res = _merge_verification_findings(fusion_res, verification_res)
@@ -1144,12 +1186,18 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
 
+        cross_modal_res = compute_cross_modal_consistency(
+            primary_text=cleaned_caption,
+            ocr_res=ocr_res,
+            geo_res=geo_res,
+            sentence_embedder=self._sentence_embedder,
+        )
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
             vision=vision_res,
             ocr=ocr_res,
             geolocation=geo_res,
-            cross_modal=None,
+            cross_modal=cross_modal_res,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
         )
         fusion_res = _merge_verification_findings(fusion_res, verification_res)
@@ -1548,12 +1596,21 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
 
+        url_primary_text = " ".join(
+            part for part in (fetched.page_title, fetched.extracted_text[:500]) if part
+        ).strip()
+        url_cross_modal = compute_cross_modal_consistency(
+            primary_text=url_primary_text,
+            ocr_res=ocr_res,
+            geo_res=geo_res,
+            sentence_embedder=self._sentence_embedder,
+        )
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
             vision=vision_res,
             ocr=ocr_res,
             geolocation=geo_res,
-            cross_modal=None,
+            cross_modal=url_cross_modal,
             ocr_text_analyzed_by_nlp=ocr_in_nlp,
         )
         fusion_res = _merge_verification_findings(fusion_res, verification_res)

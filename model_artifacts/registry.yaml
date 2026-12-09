@@ -1,17 +1,17 @@
 schema_version: '1.0'
 models:
   nlp_credibility:
-    model_id: tinybert-4l-credibility-v2
-    version: 2.0.0
+    model_id: tinybert-4l-credibility-v2-2
+    version: 2.2.0
     task: credibility
     runtime: pytorch
-    path: nlp/tinybert-4l-credibility-v2
-    weights_sha256: aad4d46ad8734afccf424dfe1004cdcfc702ddfe825bf14c397454f086c94d0e
-    base_model: huawei-noah/TinyBERT_General_4L_312D
+    path: nlp/tinybert-4l-credibility-v2-2
+    weights_sha256: 054d0ee2078a630e038159a22a58e7d9141992aac68e70dc9718a2fb68adaada
+    base_model: model_artifacts/nlp/tinybert-4l-credibility-v2
     is_baseline: false
     calibrated: true
-    license: Research-only combined corpus (LIAR + public news); Apache-2.0 base architecture
-      (TinyBERT_General_4L_312D)
+    license: Research-only combined corpus (multi-length news + LIAR high-confidence);
+      Apache-2.0 base architecture (TinyBERT_General_4L_312D)
   vision_face_detector:
     model_id: yunet-face-detector
     version: 2023mar
@@ -46,6 +46,18 @@ models:
     calibrated: true
     license: Apache-2.0 (per Hugging Face model card)
   verification_nli:
+    model_id: nli-deberta-v3-base-mnli-fever-anli
+    version: 1.0.0
+    task: nli_stance
+    runtime: pytorch
+    path: nlp/nli-stance-verifier-base
+    weights_sha256: 06d6fd89edd4f97816831626daafbdb0b029cf63bae8edc0bccab1d64e2e7707
+    base_model: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+    is_baseline: false
+    calibrated: false
+    license: MIT (MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli)
+    commercial_use_approved: true
+  verification_nli_fast:
     model_id: nli-deberta-v3-xsmall
     version: 1.0.0
     task: nli_stance
@@ -56,3 +68,27 @@ models:
     is_baseline: false
     calibrated: false
     license: MIT / Apache-2.0 (cross-encoder/nli-deberta-v3-xsmall)
+    commercial_use_approved: true
+  verification_reranker:
+    model_id: msmarco-minilm-l6-v2
+    version: 1.0.0
+    task: cross_encoder_reranking
+    runtime: pytorch
+    path: nlp/reranker-msmarco-minilm-l6-v2
+    weights_sha256: 821d1aa69520101d6e0737f78a042ae25b19e5cb9160701909d10434f4aeb0ae
+    base_model: cross-encoder/ms-marco-MiniLM-L6-v2
+    is_baseline: false
+    calibrated: false
+    license: Apache-2.0 (cross-encoder/ms-marco-MiniLM-L6-v2)
+    commercial_use_approved: true
+  verification_embedder:
+    model_id: all-MiniLM-L6-v2
+    version: 1.0.0
+    task: sentence_embedding
+    runtime: pytorch
+    path: nlp/minilm-embedder
+    weights_sha256: 53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db
+    base_model: sentence-transformers/all-MiniLM-L6-v2
+    is_baseline: false
+    calibrated: false
+    license: Apache-2.0 (per Hugging Face model card)

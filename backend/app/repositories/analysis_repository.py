@@ -8,6 +8,8 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.analysis_access import analysis_access
+from app.db.audit import audit
 from app.db.models import Analysis, ExtractedLocation
 from app.repositories.base import BaseRepository
 from app.schemas.history import AnalysisHistory, AnalysisHistoryItem, AnalysisHistoryQuery
@@ -27,6 +29,13 @@ class AnalysisRepository(BaseRepository):
 
     def __init__(self, db: Session) -> None:
         super().__init__(db=db)
+        self._access = analysis_access.get()
+        self._scope = self._access.scope if self._access else None
+
+    def _by_id(self, analysis_id: UUID):
+        return select(Analysis).where(
+            Analysis.id == analysis_id, Analysis.access_scope == self._scope
+        )
 
     def create(
         self,
@@ -51,6 +60,7 @@ class AnalysisRepository(BaseRepository):
                 "title_or_snippet": title_or_snippet,
                 "content_sha256": content_sha256,
                 "cached": cached,
+                "access_scope": self._scope,
             }
             if analysis_id is not None:
                 kwargs["id"] = analysis_id
@@ -67,7 +77,7 @@ class AnalysisRepository(BaseRepository):
     ) -> Analysis | None:
         """Fetch an Analysis by primary key, optionally eager-loading child rows."""
         with self._db_op() as session:
-            stmt = select(Analysis).where(Analysis.id == analysis_id)
+            stmt = self._by_id(analysis_id)
             if include_relations:
                 stmt = stmt.options(
                     selectinload(Analysis.uploaded_file),
@@ -89,6 +99,7 @@ class AnalysisRepository(BaseRepository):
                     Analysis.content_sha256 == content_sha256,
                     Analysis.input_type == input_type,
                     Analysis.status.in_([AnalysisStatus.COMPLETED, AnalysisStatus.PARTIAL]),
+                    Analysis.access_scope == self._scope,
                 )
                 .order_by(Analysis.created_at.desc())
                 .limit(1)
@@ -105,7 +116,7 @@ class AnalysisRepository(BaseRepository):
     ) -> Analysis | None:
         """Update execution lifecycle status, stage, and progress percentage."""
         with self._db_op() as session:
-            record = session.get(Analysis, analysis_id)
+            record = session.scalar(self._by_id(analysis_id).with_for_update())
             if record is None or record.status == AnalysisStatus.FAILED:
                 return record
             record.status = status
@@ -131,7 +142,7 @@ class AnalysisRepository(BaseRepository):
     ) -> Analysis | None:
         """Persist final aggregated results and transition an Analysis to terminal completion."""
         with self._db_op() as session:
-            record = session.get(Analysis, analysis_id)
+            record = session.scalar(self._by_id(analysis_id).with_for_update())
             if record is None or record.status == AnalysisStatus.FAILED:
                 return record
             now = utc_now()
@@ -165,7 +176,7 @@ class AnalysisRepository(BaseRepository):
     ) -> Analysis | None:
         """Transition an Analysis to failed with structured error metadata."""
         with self._db_op() as session:
-            record = session.get(Analysis, analysis_id)
+            record = session.scalar(self._by_id(analysis_id).with_for_update())
             if record is None:
                 return None
             now = utc_now()
@@ -185,7 +196,7 @@ class AnalysisRepository(BaseRepository):
         query: AnalysisHistoryQuery,
     ) -> tuple[list[tuple[Analysis, int]], int]:
         """Return paginated (Analysis, location_count) tuples and total matching row count."""
-        conditions = []
+        conditions = [Analysis.access_scope == self._scope]
         if query.input_type is not None:
             conditions.append(Analysis.input_type == query.input_type)
         if query.status is not None:
@@ -250,9 +261,17 @@ class AnalysisRepository(BaseRepository):
     def delete_by_id(self, analysis_id: UUID) -> bool:
         """Delete an Analysis and cascade-remove dependent child rows."""
         with self._db_op() as session:
-            record = session.get(Analysis, analysis_id)
+            record = session.scalar(self._by_id(analysis_id).with_for_update())
             if record is None:
                 return False
+            if self._access:
+                audit(
+                    session,
+                    "analysis.deleted",
+                    actor_id=self._access.account_id,
+                    workspace_id=self._access.workspace_id,
+                    target_id=analysis_id,
+                )
             session.delete(record)
             session.flush()
             return True

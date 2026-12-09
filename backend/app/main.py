@@ -136,6 +136,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_requests=active_settings.analyze_rate_limit_requests,
         window_seconds=active_settings.analyze_rate_limit_window_seconds,
         protected_prefix=f"{active_settings.api_v1_prefix}/analyze",
+        protected_paths=(
+            f"{active_settings.api_v1_prefix}/verify",
+            f"{active_settings.api_v1_prefix}/auth/login",
+            f"{active_settings.api_v1_prefix}/auth/register",
+        ),
         request_id_header=active_settings.request_id_header,
     )
     application.add_middleware(

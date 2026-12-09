@@ -372,7 +372,7 @@ def register_exception_handlers(app: FastAPI, settings: Settings) -> None:
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
         request_id = resolve_request_id_from_request(request)
-        return error_json_response(
+        response = error_json_response(
             status_code=exc.status_code,
             code=exc.error_code,
             message=exc.message,
@@ -383,6 +383,12 @@ def register_exception_handlers(app: FastAPI, settings: Settings) -> None:
             details=exc.details,
             analysis_id=exc.analysis_id,
         )
+        if exc.analysis_id is not None:
+            response.headers["Cache-Control"] = "no-store"
+            anonymous_cookie = getattr(request.state, "anonymous_analysis_cookie", None)
+            if anonymous_cookie is not None:
+                response.headers.append("Set-Cookie", anonymous_cookie)
+        return response
 
     @app.exception_handler(InputValidationError)
     async def handle_input_validation_error(

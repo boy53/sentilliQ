@@ -55,4 +55,14 @@
   .leaflet-pane-contained .leaflet-container {
     z-index: 0;
   }
+
+  .sentilliq-map-pin {
+    background: transparent;
+    border: none;
+  }
+
+  .sentilliq-map-pin svg {
+    display: block;
+    overflow: visible;
+  }
 }

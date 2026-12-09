@@ -1,0 +1,116 @@
+{
+  "baseline": {
+    "all": {
+      "total": 3431,
+      "accuracy": 0.87817,
+      "macro_f1": 0.877662
+    },
+    "short_15_to_60": {
+      "total": 682,
+      "accuracy": 0.693548,
+      "macro_f1": 0.680662
+    },
+    "short_15_to_30": {
+      "total": 549,
+      "accuracy": 0.679417,
+      "macro_f1": 0.662475
+    },
+    "long_over_60": {
+      "total": 2295,
+      "accuracy": 0.975163,
+      "macro_f1": 0.97516
+    },
+    "confidence_gate": {
+      "coverage": 0.801516,
+      "accuracy_when_decisive": 0.952727
+    }
+  },
+  "candidate": {
+    "all": {
+      "total": 3431,
+      "accuracy": 0.873215,
+      "macro_f1": 0.872959
+    },
+    "short_15_to_60": {
+      "total": 682,
+      "accuracy": 0.680352,
+      "macro_f1": 0.672742
+    },
+    "short_15_to_30": {
+      "total": 549,
+      "accuracy": 0.663024,
+      "macro_f1": 0.653287
+    },
+    "long_over_60": {
+      "total": 2295,
+      "accuracy": 0.974728,
+      "macro_f1": 0.974724
+    },
+    "confidence_gate": {
+      "coverage": 0.809094,
+      "accuracy_when_decisive": 0.946686
+    }
+  },
+  "selected_epoch": 1,
+  "temperature": 1.0,
+  "passes_validation_guardrails": false,
+  "improves_validation_short_f1": false,
+  "epochs": [
+    {
+      "epoch": 1,
+      "passes_validation_guardrails": false,
+      "all": {
+        "total": 3431,
+        "accuracy": 0.873215,
+        "macro_f1": 0.872959
+      },
+      "short_15_to_60": {
+        "total": 682,
+        "accuracy": 0.680352,
+        "macro_f1": 0.672742
+      },
+      "short_15_to_30": {
+        "total": 549,
+        "accuracy": 0.663024,
+        "macro_f1": 0.653287
+      },
+      "long_over_60": {
+        "total": 2295,
+        "accuracy": 0.974728,
+        "macro_f1": 0.974724
+      },
+      "confidence_gate": {
+        "coverage": 0.809094,
+        "accuracy_when_decisive": 0.946686
+      }
+    },
+    {
+      "epoch": 2,
+      "passes_validation_guardrails": false,
+      "all": {
+        "total": 3431,
+        "accuracy": 0.872923,
+        "macro_f1": 0.872677
+      },
+      "short_15_to_60": {
+        "total": 682,
+        "accuracy": 0.678886,
+        "macro_f1": 0.67139
+      },
+      "short_15_to_30": {
+        "total": 549,
+        "accuracy": 0.661202,
+        "macro_f1": 0.651631
+      },
+      "long_over_60": {
+        "total": 2295,
+        "accuracy": 0.974292,
+        "macro_f1": 0.974288
+      },
+      "confidence_gate": {
+        "coverage": 0.807053,
+        "accuracy_when_decisive": 0.947273
+      }
+    }
+  ]
+}

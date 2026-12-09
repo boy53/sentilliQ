@@ -20,7 +20,7 @@ import {
   ModuleConfidenceBar,
   RiskSpectrumBar,
 } from "../src/components/ui";
-import { normalizeApiError } from "../src/utils";
+import { normalizeApiError, validateVideoFile } from "../src/utils";
 
 function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }) {
   if (shouldThrow) {
@@ -259,5 +259,12 @@ describe("Reusable UI primitives, theme switcher, and utilities", () => {
     expect(
       screen.getByRole("meter", { name: "NLP confidence" }),
     ).toHaveAttribute("aria-valuenow", "86");
+  });
+
+  it("validates video durations up to 300s including 85.5s clips", () => {
+    const file = new File(["mock-mp4"], "clip.mp4", { type: "video/mp4" });
+    expect(validateVideoFile(file, 85.5)).toBeNull();
+    expect(validateVideoFile(file, 300)).toBeNull();
+    expect(validateVideoFile(file, 305)).toMatch(/Maximum length is 300s/);
   });
 });

@@ -10,7 +10,7 @@ from ai.nlp.inference.decision import (
     credibility_decision,
     loaded_language_probability,
 )
-from ai.nlp.inference.explain import sentence_occlusion_spans
+from ai.nlp.inference.explain import prepare_sentence_occlusions, sentence_occlusion_spans
 from ai.nlp.models.errors import ModelCardError, ModelIntegrityError, NLPModelUnavailableError
 from ai.nlp.models.loader import SequenceClassifierProtocol, load_from_registry
 from ai.nlp.models.ner import EntityExtractorProtocol, load_entity_extractor
@@ -130,6 +130,14 @@ class NLPService:
     ) -> tuple[SequenceClassifierProtocol | None, str]:
         if injected is not None:
             return injected, "loaded"
+        entry = registry.get(role)
+        if (
+            self.config.require_commercial_classifiers
+            and entry is not None
+            and (not entry.commercial_use_approved or not entry.license or not entry.weights_sha256)
+        ):
+            warnings.append(f"commercial_use_unverified:{role}")
+            return None, "missing"
         try:
             loaded = load_from_registry(registry, role, self.config)
         except (
@@ -223,7 +231,34 @@ class NLPService:
             if prepared.alphabetic_token_count > self.config.long_input_alpha_tokens_warning:
                 warnings.append("long_input_exceeds_short_claim_training_domain")
 
-            cred_probs = self._credibility.predict_proba([prepared.text])[0]
+            explanation_inputs = (
+                [
+                    text
+                    for _, text in prepare_sentence_occlusions(
+                        prepared,
+                        max_sentences=self.config.max_explanation_sentences,
+                    )
+                ]
+                if self.config.enable_explanations
+                else []
+            )
+            try:
+                prediction_batch = self._credibility.predict_proba(
+                    [prepared.text, *explanation_inputs]
+                )
+            except Exception:
+                if not explanation_inputs:
+                    raise
+                warnings.append("explanation_generation_failed")
+                explanation_inputs = []
+                prediction_batch = self._credibility.predict_proba([prepared.text])
+            if not prediction_batch:
+                raise ValueError("Credibility classifier returned no predictions.")
+            cred_probs = prediction_batch[0]
+            explanation_probs = prediction_batch[1:]
+            if explanation_inputs and len(explanation_probs) != len(explanation_inputs):
+                warnings.append("explanation_generation_failed")
+                explanation_probs = []
             cred_ms = int((time.perf_counter() - cred_started) * 1000)
             cred_meta = self._credibility.metadata.model_copy(update={"latency_ms": cred_ms})
             decision = credibility_decision(
@@ -290,6 +325,7 @@ class NLPService:
                     decision.credibility.risk_score,
                     max_sentences=self.config.max_explanation_sentences,
                     top_k=self.config.max_evidence_spans,
+                    precomputed_probs=explanation_probs,
                 )
             except Exception:
                 warnings.append("explanation_generation_failed")

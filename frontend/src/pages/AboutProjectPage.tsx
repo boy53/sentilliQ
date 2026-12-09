@@ -36,7 +36,7 @@ const LIMITATIONS = [
   "Models detect patterns; they don't fact-check against live news sources.",
   "Modules that aren't loaded are skipped and don't lower the score.",
   "'Baseline heuristic' results come from fallback rules, not trained models.",
-  "Limits: English text 50–10,000 characters; images up to 10 MB (JPEG, PNG, WebP); videos up to 50 MB and 60 s (MP4, WebM).",
+  "Limits: English text 50–10,000 characters; images up to 10 MB (JPEG, PNG, WebP); videos up to 50 MB and 300 s (MP4, WebM).",
 ] as const;
 
 export function AboutProjectPage() {

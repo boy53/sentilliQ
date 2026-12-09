@@ -14,6 +14,8 @@ from shared.contracts import (
     ProcessingStatus,
 )
 from shared.contracts.base import SemVerStr
+from shared.contracts.geolocation import GeolocationResult
+from shared.contracts.verification import EvidenceVerificationResult
 
 
 class TextAnalysisCreateRequest(ContractBaseModel):
@@ -36,10 +38,31 @@ class UrlAnalysisCreateRequest(ContractBaseModel):
     skip_cache: bool = False
 
 
+class FactVerifyRequest(ContractBaseModel):
+    """JSON body accepted by POST /api/v1/verify for short or long news fact-checking."""
+
+    schema_version: SemVerStr = SCHEMA_VERSION
+    claim: str = Field(min_length=1, max_length=5000)
+    title: str | None = Field(default=None, max_length=300)
+    skip_cache: bool = False
+
+
+class FactVerifyResponse(ContractBaseModel):
+    """Structured live RAG evidence verification and Markdown proof report."""
+
+    schema_version: SemVerStr = SCHEMA_VERSION
+    claim: str
+    verification: EvidenceVerificationResult
+    proof_markdown: str
+    geolocation: GeolocationResult | None = None
+
+
 __all__ = [
     "AnalysisRequest",
     "AnalysisResponse",
     "AnalysisResults",
+    "FactVerifyRequest",
+    "FactVerifyResponse",
     "MediaInputMetadata",
     "ModuleStageStatus",
     "ProcessingStatus",

@@ -22,6 +22,7 @@ export async function fetchReadinessStatus(
   const { data } = await httpClient.get<ReadinessResponse>("/health/ready", {
     signal,
     timeout: API_TIMEOUTS.HEALTH,
+    validateStatus: (status) => status === 200 || status === 503,
   });
   return data;
 }

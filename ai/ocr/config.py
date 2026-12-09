@@ -55,7 +55,7 @@ class OCRConfig(ContractBaseModel):
     max_video_duration_seconds: float = Field(default=float(MAX_VIDEO_DURATION_SECONDS), gt=0.0)
     video_sample_fps: float = Field(default=float(VIDEO_SAMPLE_FPS), gt=0.0)
     max_video_keyframes: int = Field(default=MAX_VIDEO_KEYFRAMES, ge=1, le=MAX_VIDEO_KEYFRAMES)
-    max_total_grabs: int = Field(default=7200, ge=1)
+    max_total_grabs: int = Field(default=20_000, ge=1)
     ffprobe_timeout_seconds: int = Field(default=10, ge=1, le=60)
 
     min_upscale_edge: int = Field(default=640, ge=64, le=2048)

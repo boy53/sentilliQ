@@ -75,9 +75,9 @@ def test_readiness_endpoint_reports_real_checks() -> None:
     with TestClient(app) as client:
         response = client.get("/api/v1/health/ready")
 
-    assert response.status_code == 200
     payload = response.json()
     assert payload["status"] in ("ready", "degraded")
+    assert response.status_code == (200 if payload["status"] == "ready" else 503)
     assert payload["checks"]["model_registry"] == "loaded"
     assert isinstance(payload["models_registered"], int)
     assert payload["models_registered"] >= 0
@@ -104,7 +104,7 @@ def test_readiness_endpoint_transitions_between_ready_and_degraded() -> None:
         test_app.dependency_overrides[get_health_repository] = lambda repo=stub_repo: repo
         with TestClient(test_app) as client:
             response = client.get("/api/v1/health/ready")
-        assert response.status_code == 200
+        assert response.status_code == (200 if expected_overall == "ready" else 503)
         payload = response.json()
         assert payload["status"] == expected_overall
         assert payload["checks"]["database"] == expected_db
@@ -142,15 +142,14 @@ def test_openapi_can_be_disabled_via_settings() -> None:
         assert client.get("/").json()["docs_url"] is None
 
 
-def test_backend_starts_without_ml_libraries_or_trained_models() -> None:
+def test_backend_starts_without_ml_libraries_or_trained_models(monkeypatch) -> None:
     """Importing and booting app.main in a clean subprocess loads zero ML runtime packages."""
     backend_dir = REPO_ROOT / "backend"
-    env = dict(os.environ)
-    env["PYTHONPATH"] = f"{REPO_ROOT}{os.pathsep}{backend_dir}"
+    monkeypatch.setenv("PYTHONPATH", f"{REPO_ROOT}{os.pathsep}{backend_dir}")
     code = (
         "import sys, app.main; "
         "bad = [m for m in ('torch', 'transformers', 'easyocr', 'spacy', 'cv2') "
         "if m in sys.modules]; "
         "assert not bad, f'Unexpected ML modules imported: {bad}'"
     )
-    subprocess.run([sys.executable, "-c", code], cwd=str(backend_dir), env=env, check=True)
+    subprocess.run([sys.executable, "-c", code], cwd=str(backend_dir), check=True)

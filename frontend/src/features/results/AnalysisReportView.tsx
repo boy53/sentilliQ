@@ -1,12 +1,17 @@
 import { AlertTriangle, Check, Copy, MapPin } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ModelMetadataLine,
   ModelOriginBadge,
 } from "../../components/common/ModelOriginBadge";
 import {
+  BaseMapViewport,
+  type MapAnalysisContext,
+} from "../../components/map/BaseMapViewport";
+import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
@@ -20,6 +25,8 @@ import {
   RiskTierBadge,
   type ModalityWeightSegment,
 } from "../../components/ui";
+import { API_BASE_URL } from "../../services/http";
+import { getSelectedWorkspace } from "../../services/workspaceSelection";
 import {
   DEFAULT_AI_DISCLAIMER,
   type AnalysisResponse,
@@ -35,11 +42,13 @@ import {
   type VisionResult,
 } from "../../types";
 import {
+  deriveHistoryAssessmentLabel,
   formatAssessmentLabel,
   formatLatency,
   formatModuleStatus,
   formatScorePercent,
   formatTimestamp,
+  isValidCoordinatePair,
 } from "../../utils";
 import { VerificationEvidenceSection } from "./VerificationEvidenceSection";
 
@@ -52,7 +61,12 @@ function getSafeElaArtifactUrl(
     return null;
   }
   const trimmed = rawUrl.trim();
-  return SAFE_ELA_ARTIFACT_URL_RE.test(trimmed) ? trimmed : null;
+  if (!SAFE_ELA_ARTIFACT_URL_RE.test(trimmed)) return null;
+  const origin = /^https?:\/\//i.test(API_BASE_URL)
+    ? new URL(API_BASE_URL).origin
+    : "";
+  const workspace = getSelectedWorkspace();
+  return `${origin}${trimmed}${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`;
 }
 
 const NLP_VERDICT_LABELS: Record<NLPVerdict, string> = {
@@ -335,7 +349,9 @@ function buildReportLimitations(response: AnalysisResponse): string[] {
     );
   }
   if (response.input_type === "video") {
-    notes.push("Video checks sample up to 30 keyframes (1 fps, max 60 s).");
+    notes.push(
+      "Video checks sample up to 30 keyframes across the clip (max 300 s).",
+    );
   }
   const verification = results.verification;
   if (verification) {
@@ -376,12 +392,49 @@ export function AnalysisReportView({
   response: AnalysisResponse;
 }) {
   const [copiedId, setCopiedId] = useState(false);
+  const [locationSelection, setLocationSelection] = useState<{
+    analysisId: string;
+    index: number;
+  } | null>(null);
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const { results, final_result: finalResult } = response;
   const credibilityScore =
     finalResult?.overall_risk_score !== null &&
     finalResult?.overall_risk_score !== undefined
       ? Math.max(0, Math.min(1, 1 - finalResult.overall_risk_score))
       : null;
+
+  const validGeoLocations = useMemo(
+    () =>
+      (results.geolocation?.locations ?? []).filter((loc) =>
+        isValidCoordinatePair(loc.latitude, loc.longitude),
+      ),
+    [results.geolocation?.locations],
+  );
+  const selectedLocationIdx =
+    locationSelection && locationSelection.analysisId === response.analysis_id
+      ? locationSelection.index
+      : null;
+
+  const focusLocationPin = (idx: number) => {
+    setLocationSelection({ analysisId: response.analysis_id, index: idx });
+    mapSectionRef.current?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  };
+
+  const mapAnalysisContext: MapAnalysisContext = {
+    analysisId: response.analysis_id,
+    inputType: response.input_type,
+    status: response.status,
+    assessmentLabel: deriveHistoryAssessmentLabel(
+      finalResult?.risk_tier ?? null,
+      response.status,
+    ),
+    riskTier: finalResult?.risk_tier ?? null,
+    credibilityScore,
+  };
 
   const activeWeightSegments: ModalityWeightSegment[] = (
     finalResult?.contributions ?? []
@@ -737,6 +790,11 @@ export function AnalysisReportView({
           )}
         </CardContent>
       </Card>
+
+      <VerificationEvidenceSection
+        urlExtraction={results.url_extraction}
+        verification={results.verification}
+      />
 
       {/* NLP classification & Vision classification */}
       <div className="grid gap-6 lg:grid-cols-2">
@@ -1315,28 +1373,52 @@ export function AnalysisReportView({
                   </p>
                 ) : (
                   <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
-                    {results.geolocation.locations.map((loc, idx) => (
-                      <li
-                        key={`${loc.resolved_name}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <p className="font-medium text-ink">
-                            {loc.resolved_name}
-                          </p>
-                          <p className="text-ink-muted">
-                            Mention: {loc.surface_form} ·{" "}
-                            {locationProvenanceLabel(loc.provenance)} ·{" "}
-                            {loc.entity_type} · Check:{" "}
-                            {formatGeoProviderLabel(loc.provider)} · Confidence{" "}
-                            {formatScorePercent(loc.confidence)}
-                          </p>
-                        </div>
-                        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-                          {loc.latitude.toFixed(3)}, {loc.longitude.toFixed(3)}
-                        </span>
-                      </li>
-                    ))}
+                    {results.geolocation.locations.map((loc, idx) => {
+                      const validIdx = validGeoLocations.indexOf(loc);
+                      const isSelected =
+                        validIdx >= 0 && selectedLocationIdx === validIdx;
+                      return (
+                        <li
+                          key={`${loc.resolved_name}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-medium text-ink">
+                              {loc.resolved_name}
+                            </p>
+                            <p className="text-ink-muted">
+                              Mention: {loc.surface_form} ·{" "}
+                              {locationProvenanceLabel(loc.provenance)} ·{" "}
+                              {loc.entity_type} · Check:{" "}
+                              {formatGeoProviderLabel(loc.provider)} · Confidence{" "}
+                              {formatScorePercent(loc.confidence)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                              {loc.latitude.toFixed(3)},{" "}
+                              {loc.longitude.toFixed(3)}
+                            </span>
+                            {validIdx >= 0 && (
+                              <Button
+                                type="button"
+                                variant={isSelected ? "primary" : "ghost"}
+                                size="sm"
+                                onClick={() => focusLocationPin(validIdx)}
+                                leftIcon={
+                                  <MapPin
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                }
+                              >
+                                {isSelected ? "Focused" : "Focus pin"}
+                              </Button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
                     {results.geolocation.unresolved_mentions.map((u, idx) => (
                       <li
                         key={`${u.surface_form}-unresolved-${idx}`}
@@ -1374,10 +1456,22 @@ export function AnalysisReportView({
         </Card>
       </div>
 
-      <VerificationEvidenceSection
-        urlExtraction={results.url_extraction}
-        verification={results.verification}
-      />
+      {validGeoLocations.length > 0 && (
+        <div ref={mapSectionRef}>
+          <BaseMapViewport
+            locations={validGeoLocations}
+            selectedIndex={selectedLocationIdx}
+            onSelectLocation={(idx) =>
+              setLocationSelection({
+                analysisId: response.analysis_id,
+                index: idx,
+              })
+            }
+            onResetSelection={() => setLocationSelection(null)}
+            analysisContext={mapAnalysisContext}
+          />
+        </div>
+      )}
 
       <Card variant="subtle">
         <CardHeader>

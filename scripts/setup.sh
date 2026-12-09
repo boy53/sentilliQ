@@ -28,7 +28,7 @@ if [[ ! -x "${VENV_DIR}/bin/python" ]]; then
 fi
 
 "${VENV_DIR}/bin/python" -m pip install --upgrade pip
-"${VENV_DIR}/bin/python" -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -e "${REPO_ROOT}/backend[dev]"
+"${VENV_DIR}/bin/python" -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -e "${REPO_ROOT}/backend[dev,nlp]"
 
-(cd "${REPO_ROOT}/frontend" && npm install)
+(cd "${REPO_ROOT}/frontend" && npm ci)
 echo "Setup complete."

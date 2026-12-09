@@ -4,6 +4,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 from threading import Lock
@@ -37,7 +38,7 @@ class SQLiteGeocodingCache:
         return sqlite3.connect(str(self._db_path), timeout=5.0)
 
     def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS geocoding_cache (
@@ -54,7 +55,7 @@ class SQLiteGeocodingCache:
     def get(self, query_key: str) -> CachedGeocodeEntry | None:
         """Fetch non-expired CachedGeocodeEntry from SQLite, purging expired rows."""
         now = self._clock()
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn:
             row = conn.execute(
                 """
                 SELECT candidates_json, is_negative_hit, provider, expires_at
@@ -68,7 +69,10 @@ class SQLiteGeocodingCache:
 
             candidates_json, is_neg_int, provider_str, expires_at = row
             if now >= float(expires_at):
-                conn.execute("DELETE FROM geocoding_cache WHERE query_key = ?", (query_key,))
+                conn.execute(
+                    "DELETE FROM geocoding_cache WHERE query_key = ? AND expires_at <= ?",
+                    (query_key, now),
+                )
                 conn.commit()
                 return None
 
@@ -95,7 +99,7 @@ class SQLiteGeocodingCache:
             if entry.provider == GeocoderProvider.NOMINATIM
             else (entry.provider.value)
         )
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn:
             conn.execute(
                 """
                 INSERT INTO geocoding_cache (

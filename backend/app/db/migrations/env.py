@@ -14,6 +14,7 @@ for path_entry in (str(REPO_ROOT), str(BACKEND_DIR)):
         sys.path.insert(0, path_entry)
 
 from app.core.dependencies import get_settings  # noqa: E402
+from app.db import intelligence_models  # noqa: E402, F401
 from app.db.models import (  # noqa: E402, F401
     Analysis,
     Base,

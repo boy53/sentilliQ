@@ -1,0 +1,46 @@
+# Multi-length balanced warm-start fine-tuning from v2 to eliminate short-news length bias.
+task: credibility
+model_id: tinybert-4l-credibility-v2-2
+version: "2.2.0"
+base_model: model_artifacts/nlp/tinybert-4l-credibility-v2
+
+dataset:
+  loader: generic
+  label_scheme: FAKENEWSNET_BINARY
+  train_path: datasets/processed/combined_v2_multilength/train.tsv
+  valid_path: datasets/raw/combined_v2/valid.tsv
+  test_path: datasets/raw/combined_v2/test.tsv
+  text_field: text
+  label_field: label
+  split_field: split
+  id_field: id
+  source_dataset: combined_v2_multilength
+
+labels:
+  - reliable
+  - fake
+
+label_polarity:
+  reliable: reliable
+  fake: fake
+
+max_length: 192
+batch_size: 32
+eval_batch_size: 64
+epochs: 2
+learning_rate: 1.2e-5
+weight_decay: 0.02
+warmup_ratio: 0.12
+grad_clip: 1.0
+label_smoothing: 0.01
+freeze_encoder_layers: 1
+use_amp: false
+seed: 42
+class_weighting: true
+early_stopping_patience: 1
+device: cpu
+
+license: "Research-only combined corpus (multi-length news + LIAR high-confidence); Apache-2.0 base architecture (TinyBERT_General_4L_312D)"
+training_datasets:
+  - GonzaloA/fake_news (full articles + 18-44 word lead & body crops)
+  - LIAR high-confidence subset (true, mostly-true, false, pants-fire)

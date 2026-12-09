@@ -1,5 +1,39 @@
 # System Test Report
 
+## Current verification for 7 December 2026
+
+Commands were run on Windows with Python 3.12 and Node 24. The isolated API used a
+fresh SQLite database and the project model registry. The frontend compiled and served
+through a local Vite proxy. Browser interaction was unavailable on this host. Vitest
+ran the component and workflow tests using jsdom.
+
+| Check | Observed result |
+| --- | --- |
+| Baseline backend `python -m pytest -q` from `backend/` | 205 passed and 2 failed. Both failures used the prior 60-second duration limit. The updated tests cover the current 300-second contract. |
+| Post-fix full backend suite | 209 passed with 13 PyTorch/EasyOCR quantization deprecation warnings in 533.75 seconds. Three targeted tests passed again after the claim report copy update. |
+| Focused verification, clustering, publisher and adaptive-news tests | 29 passed. |
+| Focused middleware and migration tests before PostgreSQL rehearsal | 9 passed. The subsequent live PostgreSQL drill exposed a constraint naming bug outside those original assertions. |
+| Post-fix migration and shared-contract regression tests | 22 passed. |
+| PostgreSQL 16 isolated migration and restore | Upgraded, downgraded one revision and upgraded again. A custom-format backup restored revision `20261207_0003` and both 60- and 300-second metadata records into a second empty database. CI now exercises the real PostgreSQL upgrade and downgrade. |
+| Focused structured logging tests | 4 passed, including a mock HTTP provider with a confidential query value. |
+| Frontend baseline then upgraded candidate `npm run test` | Baseline 46 passed, 3 failed. Upgraded candidate 49 passed, 0 failed. Updated the map empty-state assertion and allowed for cold lazy route loading in two tests. |
+| Frontend `npm ci`, lint, TypeScript/Vite build, Prettier and `npm audit --audit-level=high` | Passed. npm reported zero known vulnerabilities for the resulting lockfile. |
+| Live local analysis `POST /api/v1/analyze/text` and GET report | The initial overlapping cold run returned 500 on a Transformers import. After synchronizing lazy imports, the concurrent cold run completed and persisted a result with TinyBERT v2.2, low NLP confidence, seven live evidence passages and a contested retrieval verdict. |
+| Live local `POST /api/v1/verify` on cold process | HTTP 504 at about 63 seconds on three attempts, including one with two CPU math threads. Publisher RSS and public reference endpoints had returned data. Full cold verification remains a release gap. |
+| Warm live verification through the running frontend proxy | The `/verify` frontend served HTTP 200. The proxied API completed in 16.9 seconds and returned cited Markdown, seven evidence passages and a contested verdict. |
+
+Re-run the focused backend paths with:
+
+```powershell
+Set-Location backend
+python -m pytest -c pyproject.toml -q tests/test_url_and_verification.py tests/test_event_clustering.py tests/test_publisher_news.py tests/test_adaptive_news.py tests/test_middleware_and_errors.py tests/test_migrations.py tests/test_logging.py ../tests/unit/test_shared_constants.py ../tests/contract/test_pydantic_contracts.py
+```
+
+See the [performance report](PERFORMANCE_REPORT.md) for observed timings. Earlier test
+results below apply to their original snapshots.
+
+## Historical report from 28 November 2026
+
 **Project:** Multimodal AI-Powered Fake News and Misinformation Detection System  
 **Schema Version:** `1.0.0`  
 **QA Execution Date:** `2026-11-28`  

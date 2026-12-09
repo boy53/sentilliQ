@@ -60,6 +60,60 @@ def locate_weights_file(model_dir: Path, *, runtime: str | None = None) -> Path 
     return None
 
 
+_NTFS_STAGE_EXTENSIONS: frozenset[str] = frozenset(
+    {".json", ".safetensors", ".bin", ".pt", ".onnx", ".txt", ".model"}
+)
+
+
+def stage_local_ntfs_model_dir(model_dir: Path, verified_sha256: str | None = None) -> Path:
+    """Mirror a model directory from a non-local drive (e.g. Google Drive) to local NTFS cache."""
+    resolved = Path(model_dir).resolve()
+    if os.name != "nt":
+        return model_dir
+
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if not local_app_data:
+        return model_dir
+
+    try:
+        local_root = Path(local_app_data).resolve()
+        if not resolved.drive or not local_root.drive:
+            return model_dir
+        if resolved.drive.upper() == local_root.drive.upper():
+            return model_dir
+
+        cache_tag = (verified_sha256 or "unhashed")[:16]
+        cache_dir = (
+            local_root / "multimodal-misinfo-fyp" / "model-cache" / f"{resolved.name}-{cache_tag}"
+        )
+        marker_path = cache_dir / ".verified"
+        if (
+            verified_sha256 is not None
+            and cache_dir.is_dir()
+            and marker_path.is_file()
+            and marker_path.read_text(encoding="utf-8").strip() == verified_sha256
+        ):
+            return cache_dir
+
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        for item in resolved.iterdir():
+            if not item.is_file() or item.suffix.lower() not in _NTFS_STAGE_EXTENSIONS:
+                continue
+            dest = cache_dir / item.name
+            if not dest.is_file() or dest.stat().st_size != item.stat().st_size:
+                shutil.copy2(item, dest)
+
+        if verified_sha256 is not None:
+            staged_weights = locate_weights_file(cache_dir)
+            if staged_weights is None or sha256_file(staged_weights) != verified_sha256:
+                return model_dir
+            marker_path.write_text(verified_sha256, encoding="utf-8")
+
+        return cache_dir
+    except OSError:
+        return model_dir
+
+
 def verify_entry_weights(registry: ModelRegistry, role: str) -> Path:
     """Verify that the registered role exists locally and matches its registry SHA-256."""
     entry = registry.get(role)
@@ -360,7 +414,12 @@ def ensure_registered_models(
                 )
                 continue
 
-        if role == "verification_nli" and entry.base_model:
+        if role in {
+            "verification_nli",
+            "verification_nli_fast",
+            "verification_reranker",
+            "verification_embedder",
+        } and entry.base_model:
             fetched_path = download_from_hf_repo(
                 entry,
                 target_dir,

@@ -3,6 +3,8 @@
 import json
 import logging
 
+import httpx
+import pytest
 from app.core.logging import JsonFormatter, RequestIDFilter, configure_logging
 from app.utils.context import reset_request_id, set_request_id
 
@@ -70,3 +72,17 @@ def test_configure_logging_replaces_handlers_without_duplication() -> None:
     root_logger = logging.getLogger()
     assert len(root_logger.handlers) == 1
     assert root_logger.level == logging.INFO
+
+
+def test_outbound_query_parameters_are_excluded_from_logs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging(level="DEBUG", log_format="json")
+    transport = httpx.MockTransport(lambda _: httpx.Response(200))
+    with httpx.Client(transport=transport) as client:
+        response = client.get("https://provider.example/search", params={"q": "confidential-claim"})
+    assert response.status_code == 200
+    logging.getLogger("app.provider").warning("Provider failed with a sanitized status")
+    output = capsys.readouterr().out
+    assert "confidential-claim" not in output
+    assert "Provider failed with a sanitized status" in output

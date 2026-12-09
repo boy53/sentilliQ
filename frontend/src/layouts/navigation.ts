@@ -1,13 +1,12 @@
 import {
+  Activity,
   BarChart3,
   Clock,
   FileText,
-  Film,
   Globe,
-  Image as ImageIcon,
   Info,
   LayoutDashboard,
-  Link2,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,32 +29,18 @@ export const PRIMARY_NAV_ITEMS: readonly NavItemConfig[] = [
     subtitle: "Counts and system status",
   },
   {
-    to: "/analyze/text",
-    label: "Text analysis",
+    to: "/intelligence",
+    label: "Event intelligence",
+    icon: Activity,
+    title: "Event intelligence",
+    subtitle: "Source reports and event timelines",
+  },
+  {
+    to: "/analyze",
+    label: "Analysis",
     icon: FileText,
-    title: "Text analysis",
-    subtitle: "Check a claim or article",
-  },
-  {
-    to: "/analyze/url",
-    label: "URL analysis",
-    icon: Link2,
-    title: "URL analysis",
-    subtitle: "Check a webpage article and fact-checks",
-  },
-  {
-    to: "/analyze/image",
-    label: "Image analysis",
-    icon: ImageIcon,
-    title: "Image analysis",
-    subtitle: "Check an image, meme, or screenshot",
-  },
-  {
-    to: "/analyze/video",
-    label: "Video analysis",
-    icon: Film,
-    title: "Video analysis",
-    subtitle: "Check a short clip",
+    title: "Analysis",
+    subtitle: "Check a claim, webpage, image, or video",
   },
   {
     to: "/results",
@@ -77,6 +62,13 @@ export const PRIMARY_NAV_ITEMS: readonly NavItemConfig[] = [
     icon: Clock,
     title: "History",
     subtitle: "Past analyses",
+  },
+  {
+    to: "/account",
+    label: "Account",
+    icon: Users,
+    title: "Account and workspace",
+    subtitle: "Session and workspace access",
   },
   {
     to: "/about",

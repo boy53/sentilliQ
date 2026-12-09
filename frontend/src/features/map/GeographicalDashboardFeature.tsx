@@ -1,5 +1,5 @@
 import { ArrowRight, MapPin, RotateCcw, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   BaseMapViewport,
@@ -67,6 +67,15 @@ export function GeographicalDashboardFeature() {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<NormalizedApiError | null>(null);
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const focusLocationPin = (idx: number) => {
+    setSelectedLocationIdx(idx);
+    mapSectionRef.current?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -478,51 +487,48 @@ export function GeographicalDashboardFeature() {
         />
       )}
 
-      <BaseMapViewport
-        locations={resolvedLocations}
-        selectedIndex={selectedLocationIdx}
-        onSelectLocation={setSelectedLocationIdx}
-        analysisContext={analysisContext}
-        emptyTitle={
-          isFilteredOut
-            ? "No coordinates match active filters"
-            : "No coordinates to display"
-        }
-        emptyDescription={
-          isFilteredOut
-            ? "Adjust or clear filters to see locations for this analysis."
-            : activeReport
-              ? "No coordinates found for this analysis."
-              : "Run an analysis with place mentions or photo GPS to see locations here."
-        }
-        emptyAction={
-          isFilteredOut ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={resetFilters}
-            >
-              Reset filters
-            </Button>
-          ) : !activeReport ? (
-            <div className="flex flex-wrap justify-center gap-2">
-              <Link
-                to="/analyze/text"
-                className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-medium text-white hover:bg-accent-hover dark:text-slate-950"
+      <div ref={mapSectionRef}>
+        <BaseMapViewport
+          locations={resolvedLocations}
+          selectedIndex={selectedLocationIdx}
+          onSelectLocation={setSelectedLocationIdx}
+          onResetSelection={() => setSelectedLocationIdx(null)}
+          analysisContext={analysisContext}
+          emptyTitle={
+            isFilteredOut
+              ? "No coordinates match active filters"
+              : "No coordinates to display"
+          }
+          emptyDescription={
+            isFilteredOut
+              ? "Adjust or clear filters to see locations for this analysis."
+              : activeReport
+                ? "No coordinates found for this analysis."
+                : "Run an analysis with place mentions or photo GPS to see locations here."
+          }
+          emptyAction={
+            isFilteredOut ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={resetFilters}
               >
-                Analyze text
-              </Link>
-              <Link
-                to="/analyze/image"
-                className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface px-3 text-xs font-medium text-ink hover:bg-elevated"
-              >
-                Analyze image
-              </Link>
-            </div>
-          ) : undefined
-        }
-      />
+                Reset filters
+              </Button>
+            ) : !activeReport ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Link
+                  to="/analyze"
+                  className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-medium text-white hover:bg-accent-hover dark:text-slate-950"
+                >
+                  New analysis
+                </Link>
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
 
       <div className="flex flex-wrap items-center gap-4 text-xs text-ink-muted">
         <span>Sources:</span>
@@ -604,7 +610,7 @@ export function GeographicalDashboardFeature() {
                             type="button"
                             variant={isSelected ? "primary" : "ghost"}
                             size="sm"
-                            onClick={() => setSelectedLocationIdx(idx)}
+                            onClick={() => focusLocationPin(idx)}
                             leftIcon={
                               <MapPin className="h-3 w-3" aria-hidden="true" />
                             }

@@ -7,6 +7,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 from ai.base.registry import ModelRegistry, RegistryEntry, sha256_file
+from ai.base.transformers_runtime import transformers_import_lock
 from ai.vision.config import VisionConfig
 from ai.vision.models.errors import (
     VisionIntegrityError,
@@ -223,7 +224,8 @@ def load_vision_classifier(
     resolved_device = _resolve_device(device, torch)
 
     if card.architecture == "hf_vit":
-        from transformers import AutoImageProcessor, AutoModelForImageClassification
+        with transformers_import_lock:
+            from transformers import AutoImageProcessor, AutoModelForImageClassification
 
         try:
             processor = AutoImageProcessor.from_pretrained(str(resolved_dir), local_files_only=True)

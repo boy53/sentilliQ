@@ -727,7 +727,7 @@ def test_rag_keyless_wikipedia_gdelt_rss_fallback_bm25_and_ttl_cache() -> None:
     assert first.news_coverage.status == "available"
     assert first.news_coverage.provider == "google_news_rss"
     assert first.news_coverage.articles[0].source_name == "Reuters Example"
-    assert first.overall_verdict == "refuted"
+    assert first.overall_verdict == "unverified"
     assert first.evidence_passages and first.evidence_passages[0].id == "E1"
     assert first.grounded_summary is not None and "[E1]" in first.grounded_summary
     assert any("Live RAG verification" in line for line in build_verification_key_findings(first))
@@ -965,3 +965,837 @@ def test_rag_nli_stance_refinement_fallback_and_registry_wiring(tmp_path: Path) 
         )
         is None
     )
+
+
+def test_rerank_preserves_corroborating_on_neutral_nli_and_includes_date() -> None:
+    """Neutral NLI preserves strong heuristic corroboration with low contradiction and gets date."""
+    from dataclasses import dataclass
+
+    from app.services.rag_retrieval import RawCandidatePassage, rerank_evidence_passages
+
+    @dataclass(frozen=True)
+    class _NeutralNLIScore:
+        stance: str = "related"
+        entailment: float = 0.30
+        contradiction: float = 0.05
+        neutral: float = 0.65
+
+    class _NeutralNLI:
+        def __init__(self) -> None:
+            self.pairs: list[tuple[str, str]] = []
+
+        def is_available(self) -> bool:
+            return True
+
+        def predict_stance_batch(self, pairs: list[tuple[str, str]]) -> list[_NeutralNLIScore]:
+            self.pairs.extend(pairs)
+            return [_NeutralNLIScore() for _ in pairs]
+
+    claims = [
+        (
+            "The World Health Organization declared the end of the COVID-19 global "
+            "health emergency in May 2023.",
+            0.92,
+        )
+    ]
+    candidates = [
+        RawCandidatePassage(
+            source_type="news",
+            provider="Google News",
+            title="WHO chief declares end to COVID-19 as a global health emergency",
+            snippet=(
+                "The World Health Organization declared the end of the COVID-19 global "
+                "health emergency."
+            ),
+            url="https://news.example/who-covid-end",
+            publisher="Example News",
+            published_at="2023-05-05T14:00:00Z",
+        )
+    ]
+
+    nli = _NeutralNLI()
+    passages = rerank_evidence_passages(claims, candidates, nli_classifier=nli)
+    assert len(nli.pairs) == 1
+    assert nli.pairs[0][0].startswith("Published 2023-05-05.")
+    assert len(passages) == 1
+    assert passages[0].stance == "corroborating"
+
+
+def test_verify_fact_endpoint_returns_cited_proof_and_validates_short_input(tmp_path: Path) -> None:
+    """POST /api/v1/verify verifies short 6-word claims with proof_markdown and rejects 1 word."""
+    from app.dependencies import get_geolocation_service, get_verification_service
+
+    class _VerifyStubGeo:
+        def analyze(
+            self,
+            *,
+            entities: list[NamedEntity] | None = None,
+            user_text: str | None = None,
+            ocr_text: str | None = None,
+            exif_gps: object | None = None,
+        ) -> GeolocationResult:
+            del entities, ocr_text, exif_gps
+            if user_text and "Paris" in user_text:
+                return GeolocationResult(
+                    status=ModuleStatus.SUCCESS,
+                    confidence=0.95,
+                    locations=[
+                        ResolvedLocation(
+                            surface_form="Paris",
+                            resolved_name="Paris, France",
+                            entity_type=LocationEntityType.GPE,
+                            provenance=LocationProvenance.USER_TEXT,
+                            latitude=48.8566,
+                            longitude=2.3522,
+                            country_code="FR",
+                            admin_level="city",
+                            provider=GeocoderProvider.GEONAMESCACHE,
+                            confidence=0.95,
+                        )
+                    ],
+                )
+            return GeolocationResult(status=ModuleStatus.MISSING_RESULTS)
+
+    reg_file = tmp_path / "empty_reg.yaml"
+    reg_file.write_text("schema_version: '1.0'\nmodels: {}\n", encoding="utf-8")
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{(tmp_path / 'verify.db').as_posix()}",
+        model_registry_path=str(reg_file),
+    )
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "factchecktools.googleapis.com":
+            return httpx.Response(
+                200,
+                json={
+                    "claims": [
+                        {
+                            "text": "Penguins can fly.",
+                            "claimReview": [{"textualRating": "False"}],
+                        },
+                    ],
+                },
+            )
+        if "en.wikipedia.org" in request.url.host:
+            return httpx.Response(
+                200,
+                json={
+                    "query": {
+                        "pages": [
+                            {
+                                "index": 1,
+                                "title": "Boiling point",
+                                "canonicalurl": "https://en.wikipedia.org/wiki/Boiling_point",
+                                "extract": (
+                                    "The boiling point of water at standard sea-level atmospheric "
+                                    "pressure is 100 degrees Celsius."
+                                ),
+                            }
+                        ]
+                    }
+                },
+            )
+        if "news.google.com" in request.url.host:
+            return httpx.Response(200, text='<?xml version="1.0"?><rss><channel></channel></rss>')
+        return httpx.Response(404)
+
+    app = create_app(settings)
+    service = EvidenceVerificationService(
+        enable_google_fact_check=True,
+        google_fact_check_api_key="fake-key",
+        enable_wikipedia_rag=True,
+        enable_open_news_rag=True,
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+    )
+    app.dependency_overrides[get_verification_service] = lambda: service
+    app.dependency_overrides[get_geolocation_service] = lambda: _VerifyStubGeo()
+
+    with TestClient(app) as client:
+        bad = client.post("/api/v1/verify", json={"claim": "water"})
+        assert bad.status_code == 422
+        assert bad.json()["error"]["code"] == ErrorCode.TEXT_TOO_SHORT.value
+
+        ok = client.post("/api/v1/verify", json={"claim": "Water boils at 100 degrees Celsius"})
+        assert ok.status_code == 200, ok.text
+        data = ok.json()
+        assert data["claim"] == "Water boils at 100 degrees Celsius"
+        assert data["geolocation"]["locations"] == []
+        assert data["verification"]["overall_verdict"] == "unverified"
+        assert data["verification"]["evidence_passages"][0]["id"] == "E1"
+        assert "# Claim Investigation Report" in data["proof_markdown"]
+        assert "[E1]" in data["proof_markdown"]
+        assert "https://en.wikipedia.org/wiki/Boiling_point" in data["proof_markdown"]
+        assert data["verification"]["fact_check"]["matches"]
+        assert all(
+            passage["source_type"] != "fact_check"
+            for passage in data["verification"]["evidence_passages"]
+        )
+
+        tower_claim = "The Eiffel Tower opened in Paris in 1889."
+        boiling_claim = "Water boils at 100 degrees Celsius."
+        combined = client.post("/api/v1/verify", json={"claim": f"{tower_claim} {boiling_claim}"})
+        assert combined.status_code == 200, combined.text
+        combined_payload = combined.json()
+        assert combined_payload["geolocation"]["locations"][0]["resolved_name"] == "Paris, France"
+        combined_verification = combined_payload["verification"]
+        combined_claims = combined_verification["claims"]
+        assert combined_claims[0]["claim_text"] == tower_claim
+        assert combined_claims[0]["status"] == "unverified"
+        assert combined_claims[0]["evidence_ids"] == []
+        assert combined_claims[1]["claim_text"] == boiling_claim
+        assert combined_claims[1]["status"] == "unverified"
+        assert combined_claims[1]["evidence_ids"]
+        assert combined_verification["overall_verdict"] == "unverified"
+
+        # The same text and title can appear in both analysis workflows.
+        short_claim = "Cats are mammals."
+        article = service.verify(text=short_claim, title=boiling_claim)
+        assert article.overall_verdict == "unverified"
+        assert article.evidence_passages
+        with_title = client.post(
+            "/api/v1/verify", json={"claim": short_claim, "title": boiling_claim}
+        )
+        assert with_title.status_code == 200, with_title.text
+        verification = with_title.json()["verification"]
+        assert len(verification["claims"]) == 1
+        assert verification["claims"][0]["claim_text"] == short_claim
+        assert verification["overall_verdict"] == "unverified"
+
+
+def test_verify_fact_succeeds_when_geolocation_raises(tmp_path: Path) -> None:
+    """POST /api/v1/verify returns HTTP 200 with geolocation=None if geolocation fails."""
+    from app.dependencies import get_geolocation_service, get_verification_service
+
+    class _FailingGeo:
+        def analyze(self, **_kwargs: object) -> GeolocationResult:
+            raise RuntimeError("Simulated geolocation failure")
+
+    reg_file = tmp_path / "empty_reg.yaml"
+    reg_file.write_text("schema_version: '1.0'\nmodels: {}\n", encoding="utf-8")
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{(tmp_path / 'verify_geo_err.db').as_posix()}",
+        model_registry_path=str(reg_file),
+    )
+
+    def _mock_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"query": {"pages": []}})
+
+    app = create_app(settings)
+    service = EvidenceVerificationService(
+        enable_google_fact_check=False,
+        enable_claimbuster=False,
+        enable_newsapi=False,
+        enable_wikipedia_rag=True,
+        enable_open_news_rag=False,
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+    )
+    app.dependency_overrides[get_verification_service] = lambda: service
+    app.dependency_overrides[get_geolocation_service] = lambda: _FailingGeo()
+
+    with TestClient(app) as client:
+        resp = client.post("/api/v1/verify", json={"claim": "Eiffel Tower stands in Paris."})
+        assert resp.status_code == 200, resp.text
+        payload = resp.json()
+        assert payload["claim"] == "Eiffel Tower stands in Paris."
+        assert payload["geolocation"] is None
+
+
+def test_rag_targeted_negation_disambiguation_rumor_and_question_regressions() -> None:
+    """Verify targeted negation, canonical Wikipedia ranking, rumor guard, and WH-question QA."""
+    from app.services.rag_retrieval import (
+        RawCandidatePassage,
+        classify_stance,
+        evaluate_claims_and_synthesize,
+        rerank_evidence_passages,
+    )
+
+    # 1. Unrelated 'no' in Boiling water reactor must not contradict Water boils at 100 C.
+    water_claim = "Water boils at 100 degrees Celsius at standard sea level pressure."
+    assert (
+        classify_stance(
+            water_claim,
+            (
+                "As opposed to PWR, there is no separation between the reactor "
+                "pressure vessel (RPV) and the steam generator."
+            ),
+            source_type="wikipedia",
+        )
+        == "related"
+    )
+
+    # 2. Canonical 'Eiffel Tower' outranks 'Eiffel Tower (Paris, Tennessee)'.
+    tower_claim = "The Eiffel Tower is located in Paris, France."
+    tower_passages = rerank_evidence_passages(
+        [(tower_claim, 0.90)],
+        [
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="Eiffel Tower (Paris, Tennessee)",
+                snippet="The Eiffel Tower is a landmark in the city of Paris, Tennessee.",
+                url="https://en.wikipedia.org/wiki/Eiffel_Tower_(Paris,_Tennessee)",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="Eiffel Tower",
+                snippet="The Eiffel Tower is a wrought-iron lattice tower in Paris, France.",
+                url="https://en.wikipedia.org/wiki/Eiffel_Tower",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+        ],
+    )
+    assert tower_passages[0].title == "Eiffel Tower"
+    assert tower_passages[0].stance == "corroborating"
+
+    # 3. The rumor question stays related, and one debunk remains a cited lead.
+    nasa_claim = (
+        "NASA officially confirmed in 2024 that the Earth is flat and gravity "
+        "does not exist anywhere on the planet."
+    )
+    assert (
+        classify_stance(
+            nasa_claim,
+            "Earth to lose gravity for 7 seconds in August? Wild claims blame two black holes.",
+            source_type="news",
+        )
+        == "related"
+    )
+    nasa_passages = rerank_evidence_passages(
+        [(nasa_claim, 0.92)],
+        [
+            RawCandidatePassage(
+                source_type="news",
+                provider="Google News",
+                title="NASA Debunks Viral Conspiracy About Earth Losing Gravity",
+                snippet=(
+                    "NASA confirmed the viral Earth gravity conspiracy claim is false and a hoax."
+                ),
+                url="https://news.example/debunk",
+                publisher="Science Desk",
+                published_at="2026-01-01T00:00:00Z",
+            ),
+            RawCandidatePassage(
+                source_type="news",
+                provider="Google News",
+                title="Earth to lose gravity for 7 seconds in August? Wild claims spread",
+                snippet=(
+                    "Earth to lose gravity for 7 seconds in August? "
+                    "Wild claims blame two black holes."
+                ),
+                url="https://news.example/rumor",
+                publisher="Tabloid",
+                published_at="2026-01-02T00:00:00Z",
+            ),
+        ],
+    )
+    _, nasa_verdict, _, nasa_summary = evaluate_claims_and_synthesize(
+        [(nasa_claim, 0.92)], nasa_passages
+    )
+    assert nasa_verdict == "unverified"
+    assert {passage.stance for passage in nasa_passages} == {"contradicting", "related"}
+    assert nasa_summary is not None and "Key evidence" in nasa_summary
+
+    # 4. Open WH-question keeps passages 'related' and includes grounded evidence quote.
+    wh_query = "Who is the current president of the United States?"
+    wh_passages = rerank_evidence_passages(
+        [(wh_query, 0.55)],
+        [
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="President of the United States",
+                snippet=(
+                    "The president of the United States is the head of state and head of "
+                    "government of the United States. The incumbent serves a four-year term."
+                ),
+                url="https://en.wikipedia.org/wiki/President_of_the_United_States",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+            RawCandidatePassage(
+                source_type="news",
+                provider="Google News",
+                title="White House briefing on economic policy",
+                snippet="The president is not scheduled to hold a press conference today.",
+                url="https://news.example/wh",
+                publisher="Daily Wire",
+                published_at="2026-01-03T00:00:00Z",
+            ),
+        ],
+    )
+    assert all(p.stance == "related" for p in wh_passages)
+    _, wh_verdict, _, wh_summary = evaluate_claims_and_synthesize([(wh_query, 0.55)], wh_passages)
+    assert wh_verdict == "unverified"
+    assert wh_summary is not None and "Key evidence [" in wh_summary
+
+
+def test_verification_produces_semantic_scores_event_clusters_and_deep_wikipedia_chunks() -> None:
+    """Verify BERT semantic_score, HDBSCAN event_clusters, and deeper Wikipedia chunking."""
+    from app.services.verification_service import build_proof_markdown
+
+    claim = "The World Health Organization ended the COVID-19 emergency in May 2023."
+
+    class _MockBertEmbedder:
+        embedding_centering = False
+        semantic_floor = 0.42
+
+        def is_available(self) -> bool:
+            return True
+
+        def embed_texts(self, texts: list[str]) -> list[list[float]]:
+            vecs = []
+            for text in texts:
+                low = text.lower()
+                if "who" in low or "world health" in low or "covid-19" in low:
+                    vecs.append([0.96, 0.28])
+                else:
+                    vecs.append([0.0, 1.0])
+            return vecs
+
+    long_wiki_intro = (
+        "The COVID-19 pandemic was a global public health crisis tracked worldwide. "
+        + ("Regional hospitals coordinated vaccination drives across continents. " * 22)
+        + "\n\n== End of Public Health Emergency ==\n\n"
+        + "On 5 May 2023, the World Health Organization officially ended the COVID-19 "
+        "global public health emergency after convening its Emergency Committee."
+    )
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if "en.wikipedia.org" in request.url.host:
+            assert "exintro" not in request.url.params
+            return httpx.Response(
+                200,
+                json={
+                    "query": {
+                        "pages": [
+                            {
+                                "index": 1,
+                                "title": "COVID-19 pandemic",
+                                "canonicalurl": "https://en.wikipedia.org/wiki/COVID-19_pandemic",
+                                "extract": long_wiki_intro,
+                            }
+                        ]
+                    }
+                },
+            )
+        if "news.google.com" in request.url.host:
+            return httpx.Response(
+                200,
+                text=(
+                    '<?xml version="1.0" encoding="UTF-8"?><rss><channel>'
+                    "<item>"
+                    "<title>WHO ends COVID-19 global health emergency in May 2023 - Reuters</title>"
+                    "<link>https://news.google.com/rss/articles/reuters-1</link>"
+                    "<source>Reuters</source>"
+                    "<description>"
+                    "World Health Organization ended the COVID-19 emergency phase in May 2023."
+                    "</description>"
+                    "</item>"
+                    "</channel></rss>"
+                ),
+            )
+        if "api.gdeltproject.org" in request.url.host:
+            return httpx.Response(
+                200,
+                json={
+                    "articles": [
+                        {
+                            "url": "https://apnews.example/who-covid-end",
+                            "title": "UN agency lifts COVID-19 emergency declaration in May 2023",
+                            "seendate": "20230505T150000Z",
+                            "domain": "apnews.example",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    svc = EvidenceVerificationService(
+        enable_claimbuster=False,
+        enable_google_fact_check=False,
+        enable_newsapi=False,
+        enable_wikipedia_rag=True,
+        enable_open_news_rag=True,
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(_handler)),
+        sentence_embedder=_MockBertEmbedder(),
+    )
+    res = svc.verify(text=claim, include_title_as_claim=False)
+    proof_md = build_proof_markdown(claim, res)
+
+    assert res.overall_verdict == "supported"
+    assert res.evidence_passages
+    assert all(p.semantic_score is not None for p in res.evidence_passages)
+    assert any("5 May 2023" in p.snippet for p in res.evidence_passages)
+    assert res.event_clusters
+    assert res.event_clusters[0].cluster_id == 1
+    assert res.event_clusters[0].event_date in {"2023-05", "2023-05-05"}
+    assert "## Detected Event Clusters" in proof_md
+    assert "Event #1" in proof_md
+
+
+def test_rag_score_bounds_and_precision_guards() -> None:
+    """Verify heuristic score bounds, off-topic BERT damping, and later-year NLI guard."""
+    from types import SimpleNamespace
+
+    from app.services.rag_retrieval import (
+        RawCandidatePassage,
+        build_search_queries,
+        evaluate_claims_and_synthesize,
+        rerank_evidence_passages,
+    )
+
+    from shared.contracts.verification import EventClusterSummary, EvidencePassage
+
+    claim = "European Central Bank cut interest rates in 2024 as inflation cooled."
+
+    # 1. Two independent supporting citations can clear the gate.
+    high_passages = [
+        EvidencePassage(
+            id="E1",
+            source_type="wikipedia",
+            provider="Wikipedia",
+            title="Monetary policy of the European Central Bank",
+            snippet="The European Central Bank cut interest rates in June 2024.",
+            url="https://en.wikipedia.org/wiki/ECB",
+            publisher="Wikipedia",
+            relevance_score=0.92,
+            semantic_score=0.84,
+            stance="corroborating",
+            matched_claim_index=0,
+            event_cluster=1,
+        ),
+        EvidencePassage(
+            id="E2",
+            source_type="news",
+            provider="Publisher article",
+            title="ECB lowers key interest rates in 2024",
+            snippet="The ECB lowered key deposit rates in 2024 after inflation eased.",
+            url="https://reuters.example/ecb-2024",
+            publisher="Reuters",
+            relevance_score=0.88,
+            semantic_score=0.81,
+            stance="corroborating",
+            matched_claim_index=0,
+            event_cluster=1,
+        ),
+    ]
+    _, ver_sup, conf_sup, _ = evaluate_claims_and_synthesize(
+        [(claim, 0.9)],
+        high_passages,
+        event_clusters=[
+            EventClusterSummary(
+                cluster_id=1,
+                label="ECB 2024 rate cut",
+                event_date="2024-06",
+                stance="corroborating",
+                passage_ids=["E1", "E2"],
+                source_count=2,
+                publishers=["Wikipedia", "Reuters"],
+                coherence_score=0.83,
+            )
+        ],
+    )
+    assert ver_sup == "supported"
+    assert conf_sup is None
+
+    # 2. Related coverage and contradictory evidence preserve their distinct statuses.
+    related_only = [
+        p.model_copy(update={"stance": "related", "event_cluster": None}) for p in high_passages
+    ]
+    _, ver_unv, conf_unv, _ = evaluate_claims_and_synthesize([(claim, 0.9)], related_only)
+    assert ver_unv == "unverified"
+    assert conf_unv is None
+
+    contested = [
+        high_passages[0],
+        high_passages[1].model_copy(update={"stance": "contradicting"}),
+    ]
+    _, ver_con, conf_con, _ = evaluate_claims_and_synthesize([(claim, 0.9)], contested)
+    assert ver_con == "contested"
+    assert conf_con is None
+
+    syndicated_copy = high_passages[1].model_copy(update={"id": "E3"})
+    weak_contradiction = high_passages[1].model_copy(
+        update={
+            "id": "E4",
+            "url": "https://example.com/ecb-correction",
+            "stance": "contradicting",
+            "relevance_score": 0.40,
+        }
+    )
+    claim_items, verdict, _, _ = evaluate_claims_and_synthesize(
+        [(claim, 0.9)], [*high_passages, syndicated_copy, weak_contradiction]
+    )
+    assert verdict == "contested"
+    assert claim_items[0].contradicting_count == 1
+    assert claim_items[0].evidence_ids[:2] == ["E1", "E4"]
+    assert "2 supporting and 1 contradicting document(s)" in claim_items[0].rationale
+
+    # 3. Low-BERT off-topic news (< 0.26) is damped below relevant Wikipedia, and 2026
+    #    news without '2024' or refutation cues does not trigger a false contradiction.
+    class _GuardEmbedder:
+        embedding_centering = False
+        semantic_floor = 0.42
+
+        def is_available(self) -> bool:
+            return True
+
+        def embed_texts(self, texts: list[str]) -> list[list[float]]:
+            vecs = []
+            for item in texts:
+                if "hockey" in item.lower():
+                    vecs.append([0.10, 0.99])
+                elif "hold" in item.lower():
+                    vecs.append([0.60, 0.80])
+                else:
+                    vecs.append([0.99, 0.14])
+            return vecs
+
+    class _ContradictingNewsNLI:
+        def is_available(self) -> bool:
+            return True
+
+        def predict_stance_batch(self, pairs: list[tuple[str, str]]) -> list[object]:
+            return [SimpleNamespace(stance="contradicting") for _ in pairs]
+
+    guarded = rerank_evidence_passages(
+        [(claim, 0.9)],
+        [
+            RawCandidatePassage(
+                source_type="news",
+                provider="Google News",
+                title="European Central Bank hockey cup charity match",
+                snippet=(
+                    "European Central Bank staff organized a hockey tournament while inflation "
+                    "briefings paused for sports outreach."
+                ),
+                url="https://news.example/hockey",
+                publisher="Wire",
+                published_at="2024-07-01T10:00:00Z",
+            ),
+            RawCandidatePassage(
+                source_type="news",
+                provider="Google News",
+                title="European Central Bank to hold interest rates as inflation cools",
+                snippet=(
+                    "European Central Bank policymakers expect to hold interest rates steady at "
+                    "the 2026 meeting as eurozone inflation moderates."
+                ),
+                url="https://news.example/2026-hold",
+                publisher="Wire",
+                published_at="2026-12-01T10:00:00Z",
+            ),
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="Monetary policy of the European Central Bank",
+                snippet="The European Central Bank cut interest rates in June 2024.",
+                url="https://en.wikipedia.org/wiki/ECB",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+        ],
+        sentence_embedder=_GuardEmbedder(),
+        nli_classifier=_ContradictingNewsNLI(),
+    )
+    assert guarded[0].source_type == "wikipedia"
+    later_news = next((p for p in guarded if p.url == "https://news.example/2026-hold"), None)
+    assert later_news is not None and later_news.stance == "related"
+    offtopic = next((p for p in guarded if p.url == "https://news.example/hockey"), None)
+    assert offtopic is None or offtopic.relevance_score < guarded[0].relevance_score
+
+    # 4. Numeric Wikipedia title '100' is penalized below 'Boiling point', and fallback
+    #    Wikipedia queries drop bare standalone numbers like '100'.
+    sci_claim = (
+        "Water boils at 100 degrees Celsius at standard sea level atmospheric pressure "
+        "according to established physics textbooks."
+    )
+    _, sci_wiki = build_search_queries(sci_claim)
+    assert sci_wiki and "100" not in sci_wiki[0].split()
+    sci_passages = rerank_evidence_passages(
+        [(sci_claim, 0.9)],
+        [
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="100",
+                snippet="100 (one hundred) is the natural number following 99 and preceding 101.",
+                url="https://en.wikipedia.org/wiki/100",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="Boiling point",
+                snippet="The boiling point of water is 100 degrees Celsius at sea level pressure.",
+                url="https://en.wikipedia.org/wiki/Boiling_point",
+                publisher="Wikipedia",
+                published_at=None,
+            ),
+        ],
+    )
+    assert sci_passages[0].title == "Boiling point"
+
+    # 5. NLI can identify a contradiction while one citation still requires review.
+    class _StrongRefuteNLI:
+        def is_available(self) -> bool:
+            return True
+
+        def predict_stance_batch(self, pairs: list[tuple[str, str]]) -> list[object]:
+            return [SimpleNamespace(stance="contradicting", confidence=0.96) for _ in pairs]
+
+    hoax_claim = "NASA confirmed Earth is flat and gravity does not exist."
+    hoax_passages = rerank_evidence_passages(
+        [(hoax_claim, 0.9)],
+        [
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="Empirical evidence for the spherical shape of Earth",
+                snippet=(
+                    "Observations and spacecraft measurements confirm Earth is spherical "
+                    "rather than flat and exerts measurable gravity everywhere."
+                ),
+                url="https://en.wikipedia.org/wiki/Spherical_Earth",
+                publisher="Wikipedia",
+                published_at=None,
+            )
+        ],
+        nli_classifier=_StrongRefuteNLI(),
+    )
+    assert hoax_passages[0].relevance_score >= 0.85
+    _, hoax_ver, hoax_conf, _ = evaluate_claims_and_synthesize([(hoax_claim, 0.9)], hoax_passages)
+    assert hoax_passages[0].stance == "contradicting"
+    assert hoax_ver == "unverified"
+    assert hoax_conf is None
+
+    # 6. Low-BERT (< 0.36) Wikipedia page with a different title year is skipped by NLI.
+    class _LowBertAndWrongYearNLI:
+        def is_available(self) -> bool:
+            return True
+
+        def predict_stance_batch(self, pairs: list[tuple[str, str]]) -> list[object]:
+            return [SimpleNamespace(stance="contradicting", confidence=0.95) for _ in pairs]
+
+    class _LowBertEmbedder:
+        embedding_centering = False
+        semantic_floor = 0.42
+
+        def is_available(self) -> bool:
+            return True
+
+        def embed_texts(self, texts: list[str]) -> list[list[float]]:
+            vecs = []
+            for item in texts:
+                if "paraguayan" in item.lower():
+                    vecs.append([0.20, 0.98])
+                else:
+                    vecs.append([0.99, 0.14])
+            return vecs
+
+    ecb_claim = "European Central Bank cut interest rates in 2024 as inflation cooled."
+    ecb_check = rerank_evidence_passages(
+        [(ecb_claim, 0.9)],
+        [
+            RawCandidatePassage(
+                source_type="wikipedia",
+                provider="Wikipedia",
+                title="2026 Paraguayan banking crisis",
+                snippet=("The 2026 banking oversight reform changed central bank interest rates."),
+                url="https://en.wikipedia.org/wiki/2026_Paraguayan_banking_crisis",
+                publisher="Wikipedia",
+                published_at=None,
+            )
+        ],
+        sentence_embedder=_LowBertEmbedder(),
+        nli_classifier=_LowBertAndWrongYearNLI(),
+    )
+    assert ecb_check[0].stance == "related"
+
+
+def test_orchestrator_keeps_evidence_findings_without_rewriting_fusion() -> None:
+    """A retrieval score leaves the forensic assessment and confidence intact."""
+    from app.services.analysis_orchestrator import _merge_verification_findings
+
+    from ai.fusion.inference.service import FusionService
+    from shared.contracts.common import ModelMetadata
+    from shared.contracts.enums import ModelRuntime, ModuleStatus, RiskTier
+    from shared.contracts.nlp import CredibilityPrediction, NLPResult
+    from shared.contracts.verification import (
+        ClaimBusterSourceResult,
+        EvidencePassage,
+        EvidenceVerificationResult,
+        FactCheckSourceResult,
+        NewsVerificationSourceResult,
+    )
+
+    low_conf_nlp = NLPResult(
+        status=ModuleStatus.LOW_CONFIDENCE,
+        confidence=0.13,
+        alphabetic_token_count=26,
+        verdict="uncertain",
+        predicted_label="reliable",
+        label_probabilities={"reliable": 0.565, "fake": 0.435},
+        credibility=CredibilityPrediction(
+            risk_score=0.435, risk_tier=RiskTier.MODERATE, confidence=0.13
+        ),
+        model_meta=ModelMetadata(
+            model_id="tinybert-4l-credibility-v2-2",
+            model_version="2.2.0",
+            runtime=ModelRuntime.PYTORCH,
+            calibrated=True,
+        ),
+    )
+    base_fusion = FusionService().fuse(nlp=low_conf_nlp)
+    assert base_fusion.confidence == pytest.approx(0.13)
+
+    def _make_ver(verdict: str, conf: float, stance: str) -> EvidenceVerificationResult:
+        return EvidenceVerificationResult(
+            status="completed",
+            overall_verdict=verdict,  # type: ignore[arg-type]
+            evidence_confidence=conf,
+            grounded_summary=f"External RAG verdict: {verdict}.",
+            fact_check=FactCheckSourceResult(status="unavailable"),
+            claimbuster=ClaimBusterSourceResult(status="unavailable"),
+            news_coverage=NewsVerificationSourceResult(status="available", total_results=1),
+            evidence_passages=[
+                EvidencePassage(
+                    id="E1",
+                    source_type="wikipedia",
+                    provider="Wikipedia",
+                    title="Reference",
+                    snippet="Verified reference passage.",
+                    url="https://en.wikipedia.org/wiki/Reference",
+                    publisher="Wikipedia",
+                    relevance_score=0.9,
+                    stance=stance,  # type: ignore[arg-type]
+                    matched_claim_index=0,
+                )
+            ],
+        )
+
+    for verdict, stance in (
+        ("supported", "corroborating"),
+        ("refuted", "contradicting"),
+        ("partially_supported", "corroborating"),
+    ):
+        verification = _make_ver(verdict, 0.95, stance)
+        result = _merge_verification_findings(base_fusion, verification)
+        assert result.key_findings != base_fusion.key_findings
+        assert result.model_dump(exclude={"key_findings"}) == base_fusion.model_dump(
+            exclude={"key_findings"}
+        )
+
+
+def test_html_snippet_retains_sentence_boundaries() -> None:
+    from app.services.verification_service import _clean_html_snippet
+
+    cleaned = _clean_html_snippet("<ol><li>Headline one</li><li>Is this a question?</li></ol>")
+    assert cleaned == "Headline one. Is this a question?"

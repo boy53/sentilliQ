@@ -66,7 +66,9 @@ def calibrate_model(
     nll_before = negative_log_likelihood(y_true, probs_before)
     ece_before = expected_calibration_error(y_true, probs_before)
 
-    candidates = [round(0.50 + 0.05 * step, 2) for step in range(91)]
+    candidates = [round(0.50 + 0.02 * step, 2) for step in range(101)] + [
+        round(2.55 + 0.05 * step, 2) for step in range(50)
+    ]
     best_temp = 1.0
     best_nll = float("inf")
     for temp in candidates:

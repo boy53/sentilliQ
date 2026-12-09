@@ -6,33 +6,41 @@ import hashlib
 import html
 import re
 import time
-import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from threading import Lock
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
 
 from app.core.logging import get_logger
+from app.services.news_scraper import PublisherNewsScraper, news_story_key
+from app.services.outbound_http import PublicHTTPTransport, parse_external_xml, read_external_json
 from app.services.rag_retrieval import (
+    CrossEncoderRerankerProtocol,
     NLIStancePredictorProtocol,
     RawCandidatePassage,
+    SentenceEmbedderProtocol,
+    build_event_clusters,
     build_search_queries,
     chunk_extract_passages,
     classify_stance,
+    compute_calibrated_verification_confidence,
     evaluate_claims_and_synthesize,
     extract_prioritized_claims,
     normalize_fact_check_rating,
     rerank_evidence_passages,
+    tokenize_terms,
 )
 from shared.contracts.nlp import NamedEntity
 from shared.contracts.verification import (
     ClaimBusterClaimScore,
     ClaimBusterSourceResult,
+    EvidencePassage,
     EvidenceVerificationResult,
     FactCheckMatch,
     FactCheckSourceResult,
@@ -51,8 +59,46 @@ _NEWSAPI_ENDPOINT = "https://newsapi.org/v2/everything"
 _WIKIPEDIA_API_ENDPOINT = "https://en.wikipedia.org/w/api.php"
 _GDELT_DOC_ENDPOINT = "https://api.gdeltproject.org/api/v2/doc/doc"
 _GOOGLE_NEWS_RSS_ENDPOINT = "https://news.google.com/rss/search"
+_BING_NEWS_RSS_ENDPOINT = "https://www.bing.com/news/search"
+_DDG_LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/"
 _USER_AGENT = "sentilliQ-EvidenceVerifier/1.0 (+https://sentilliq.netlify.app)"
 _TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_NEWS_PROVIDER_LABELS = {
+    "newsapi": "NewsAPI",
+    "gdelt": "GDELT News",
+    "google_news_rss": "Google News",
+    "bing_news_rss": "Bing News",
+    "duckduckgo_lite": "DuckDuckGo Web",
+    "publisher_rss": "Publisher RSS",
+}
+
+
+def _unwrap_bing_url(raw_url: str | None) -> str | None:
+    """Decode direct publisher URL from Bing News redirect wrappers when present."""
+    safe = _safe_http_url(raw_url)
+    if not safe:
+        return None
+    parsed = urlparse(safe)
+    host = (parsed.hostname or "").lower()
+    if host.endswith("bing.com") and "apiclick" in parsed.path.lower():
+        params = parse_qs(parsed.query)
+        target = (params.get("url") or params.get("u") or [None])[0]
+        decoded = _safe_http_url(target)
+        if decoded:
+            return decoded
+    return safe
+
+
+def _is_title_only_description(title: str, description: str | None) -> bool:
+    """Return True when an article lacks substantial paragraph text beyond its headline."""
+    desc = re.sub(r"\s+", " ", description or "").strip()
+    if len(desc) < 40:
+        return True
+    t_low = re.sub(r"\s+", " ", title).strip().casefold().split(" - ")[0]
+    d_low = desc.casefold()
+    if not t_low:
+        return len(desc) < 80
+    return d_low == t_low or (t_low in d_low and len(d_low) <= len(t_low) + 45)
 
 
 def _safe_http_url(raw_url: str | None) -> str | None:
@@ -60,20 +106,31 @@ def _safe_http_url(raw_url: str | None) -> str | None:
     if not raw_url or not isinstance(raw_url, str):
         return None
     cleaned = raw_url.strip()
-    if not cleaned or any(ch.isspace() for ch in cleaned):
+    if (
+        not cleaned
+        or len(cleaned) > 2048
+        or any(ch.isspace() or ord(ch) < 32 or ch in "<>`\\\"'" for ch in cleaned)
+    ):
         return None
     try:
         parsed = urlparse(cleaned)
+        port = parsed.port
     except ValueError:
         return None
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+    default_port = {"http": 80, "https": 443}.get(parsed.scheme.lower())
+    if (
+        default_port is None
+        or not parsed.hostname
+        or parsed.username is not None
+        or port not in (None, default_port)
+    ):
         return None
-    return cleaned[:2048]
+    return cleaned
 
 
 def _normalize_compare_url(raw_url: str | None) -> str | None:
     safe = _safe_http_url(raw_url)
-    return safe.rstrip("/").lower() if safe else None
+    return news_story_key(safe) if safe else None
 
 
 def _mask_secrets(message: str, secrets: Sequence[str | None]) -> str:
@@ -113,11 +170,118 @@ def _format_rss_pubdate(raw_date: str | None) -> str | None:
         return cleaned[:64] or None
 
 
+_BLOCK_SEP_RE = re.compile(r"</(?:li|p|div)\s*>|<br\s*/?>", re.IGNORECASE)
+
+
+def _unwrap_ddg_href(raw_href: str) -> str:
+    if "uddg=" in raw_href:
+        return (parse_qs(urlparse(raw_href).query).get("uddg") or [raw_href])[0]
+    return raw_href
+
+
+class _DDGLiteHTMLParser(HTMLParser):
+    """Lightweight stdlib parser extracting DDG Lite result links and snippets."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.items: list[tuple[str, str, str | None]] = []
+        self._in_link = False
+        self._in_snippet = False
+        self._cur_href = ""
+        self._link_buf: list[str] = []
+        self._snip_buf: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        cls = (attr_map.get("class") or "").split()
+        if tag == "a" and "result-link" in cls:
+            self._in_link = True
+            self._cur_href = str(attr_map.get("href") or "").strip()
+            self._link_buf.clear()
+        elif tag == "td" and "result-snippet" in cls:
+            self._in_snippet = True
+            self._snip_buf.clear()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._in_link:
+            self._in_link = False
+            title = re.sub(r"\s+", " ", "".join(self._link_buf)).strip()
+            if self._cur_href and title:
+                self.items.append((self._cur_href, title, None))
+        elif tag == "td" and self._in_snippet:
+            self._in_snippet = False
+            snip = re.sub(r"\s+", " ", "".join(self._snip_buf)).strip()[:1000]
+            if self.items and snip:
+                href, title, _ = self.items[-1]
+                self.items[-1] = (href, title, snip)
+
+    def handle_data(self, data: str) -> None:
+        if self._in_link:
+            self._link_buf.append(data)
+        elif self._in_snippet:
+            self._snip_buf.append(data)
+
+
+class _ArticleParagraphParser(HTMLParser):
+    """Lightweight stdlib parser extracting clean article paragraphs while skipping chrome."""
+
+    _SKIP_TAGS = frozenset({"script", "style", "nav", "footer", "header", "aside"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.paragraphs: list[str] = []
+        self._skip_depth = 0
+        self._in_p = False
+        self._p_buf: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        low = tag.lower()
+        if low in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif low == "p" and self._skip_depth == 0:
+            self._in_p = True
+            self._p_buf.clear()
+
+    def handle_endtag(self, tag: str) -> None:
+        low = tag.lower()
+        if low in self._SKIP_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+        elif low == "p" and self._in_p:
+            self._in_p = False
+            txt = re.sub(r"\s+", " ", "".join(self._p_buf)).strip()
+            if len(txt) >= 50 and not txt.lower().startswith(
+                ("subscribe", "sign up", "read more", "copyright", "all rights reserved")
+            ):
+                self.paragraphs.append(txt)
+
+    def handle_data(self, data: str) -> None:
+        if self._in_p and self._skip_depth == 0:
+            self._p_buf.append(data)
+
+
+def _extract_article_paragraphs_html(raw_html: str) -> list[str]:
+    parser = _ArticleParagraphParser()
+    parser.feed(raw_html[:350_000])
+    parser.close()
+    out: list[str] = []
+    total_chars = 0
+    for txt in parser.paragraphs:
+        out.append(txt)
+        total_chars += len(txt)
+        if total_chars >= 1600 or len(out) >= 8:
+            break
+    return out
+
+
 def _clean_html_snippet(raw_html: str | None) -> str | None:
     if not raw_html:
         return None
-    stripped = html.unescape(_TAG_STRIP_RE.sub(" ", raw_html))
+    unescaped = html.unescape(raw_html)
+    separated = _BLOCK_SEP_RE.sub(". ", unescaped)
+    stripped = _TAG_STRIP_RE.sub(" ", separated)
     normalized = re.sub(r"\s+", " ", stripped).strip()
+    normalized = re.sub(r"([.!?])\s*\.", r"\1", normalized).strip()
     return normalized[:1000] or None
 
 
@@ -151,6 +315,11 @@ class EvidenceVerificationService:
         cache_max_entries: int = 256,
         client_factory: Callable[[], httpx.Client] | None = None,
         nli_classifier: NLIStancePredictorProtocol | None = None,
+        sentence_embedder: SentenceEmbedderProtocol | None = None,
+        cross_encoder_reranker: CrossEncoderRerankerProtocol | None = None,
+        publisher_scraper: PublisherNewsScraper | None = None,
+        enable_adaptive_news: bool = False,
+        enable_decisive_verdicts: bool = True,
     ) -> None:
         self._timeout_seconds = max(1.0, float(timeout_seconds))
         self._enable_google_fact_check = bool(enable_google_fact_check)
@@ -161,10 +330,15 @@ class EvidenceVerificationService:
         self._newsapi_api_key = (newsapi_api_key or "").strip() or None
         self._enable_wikipedia_rag = bool(enable_wikipedia_rag)
         self._enable_open_news_rag = bool(enable_open_news_rag)
+        self._enable_decisive_verdicts = enable_decisive_verdicts
         self._cache_ttl_seconds = max(0, int(cache_ttl_seconds))
         self._cache_max_entries = max(0, int(cache_max_entries))
         self._client_factory = client_factory
         self._nli_classifier = nli_classifier
+        self._sentence_embedder = sentence_embedder
+        self._cross_encoder_reranker = cross_encoder_reranker
+        self._publisher_scraper = publisher_scraper
+        self._enable_adaptive_news = enable_adaptive_news and self._enable_open_news_rag
         self._cache_lock = Lock()
         self._cache: OrderedDict[str, tuple[float, EvidenceVerificationResult]] = OrderedDict()
 
@@ -174,7 +348,9 @@ class EvidenceVerificationService:
         per_call_timeout = min(self._timeout_seconds, 6.0)
         return httpx.Client(
             timeout=httpx.Timeout(per_call_timeout, connect=min(4.0, per_call_timeout)),
-            follow_redirects=True,
+            trust_env=False,
+            transport=PublicHTTPTransport(timeout_seconds=per_call_timeout),
+            follow_redirects=False,
             headers={"User-Agent": _USER_AGENT},
         )
 
@@ -185,21 +361,32 @@ class EvidenceVerificationService:
         title: str | None,
         entities: Sequence[NamedEntity] | None,
         source_url: str | None,
+        include_title_as_claim: bool,
     ) -> str:
         ent_sig = "|".join(
             sorted({e.text.strip().lower() for e in (entities or ()) if e.text.strip()})[:12]
         )
+        has_nli = bool(self._nli_classifier and self._nli_classifier.is_available())
+        has_reranker = bool(
+            self._cross_encoder_reranker and self._cross_encoder_reranker.is_available()
+        )
+        has_embedder = bool(self._sentence_embedder and self._sentence_embedder.is_available())
         source_sig = (
             f"fc={int(self._enable_google_fact_check and bool(self._google_fact_check_api_key))},"
             f"cb={int(self._enable_claimbuster and bool(self._claimbuster_api_key))},"
             f"newsapi={int(self._enable_newsapi and bool(self._newsapi_api_key))},"
             f"wiki={int(self._enable_wikipedia_rag)},"
             f"opennews={int(self._enable_open_news_rag)},"
-            f"nli={int(bool(self._nli_classifier and self._nli_classifier.is_available()))}"
+            f"publisher={int(self._publisher_scraper is not None)},"
+            f"adaptive={int(self._enable_adaptive_news)},"
+            f"nli={int(has_nli)},"
+            f"ce={int(has_reranker)},"
+            f"embedder={int(has_embedder)}"
         )
         raw = "\n".join(
             [
                 source_sig,
+                "article" if include_title_as_claim else "submitted_claim",
                 (title or "").strip().lower(),
                 ent_sig,
                 _normalize_compare_url(source_url) or "",
@@ -267,7 +454,7 @@ class EvidenceVerificationService:
                     status="error",
                     status_reason=f"ClaimBuster API returned HTTP {response.status_code}.",
                 )
-            payload = response.json()
+            payload = read_external_json(response)
             raw_results = payload.get("results") if isinstance(payload, dict) else None
             if not isinstance(raw_results, list):
                 return ClaimBusterSourceResult(
@@ -354,7 +541,7 @@ class EvidenceVerificationService:
                     if response.status_code != 200:
                         last_error = f"Google Fact Check API returned HTTP {response.status_code}."
                         continue
-                    payload = response.json()
+                    payload = read_external_json(response)
                     claims = payload.get("claims") if isinstance(payload, dict) else None
                     if not isinstance(claims, list):
                         continue
@@ -474,11 +661,10 @@ class EvidenceVerificationService:
                             "action": "query",
                             "generator": "search",
                             "gsrsearch": query,
-                            "gsrlimit": 4,
+                            "gsrlimit": 5,
                             "prop": "extracts|info",
-                            "exintro": 1,
                             "explaintext": 1,
-                            "exchars": 900,
+                            "exchars": 3800,
                             "inprop": "url",
                             "format": "json",
                             "formatversion": 2,
@@ -490,7 +676,7 @@ class EvidenceVerificationService:
                     if response.status_code != 200:
                         last_error = f"Wikipedia API returned HTTP {response.status_code}."
                         continue
-                    payload = response.json()
+                    payload = read_external_json(response)
                     query_obj = payload.get("query") if isinstance(payload, dict) else None
                     raw_pages = query_obj.get("pages") if isinstance(query_obj, dict) else None
                     if isinstance(raw_pages, dict):
@@ -507,7 +693,17 @@ class EvidenceVerificationService:
                         if not isinstance(page, dict):
                             continue
                         page_title = str(page.get("title") or "").strip()
-                        extract = re.sub(r"\s+", " ", str(page.get("extract") or "")).strip()
+                        raw_extract = str(page.get("extract") or "")
+                        raw_extract = re.sub(
+                            r"\n?\s*={2,}\s*([^=\n]+?)\s*={2,}\s*\n?",
+                            "\n\n",
+                            raw_extract,
+                        )
+                        paragraphs = [
+                            re.sub(r"[ \t]+", " ", para).strip()
+                            for para in re.split(r"\n\s*\n", raw_extract)
+                        ]
+                        extract = "\n\n".join(para for para in paragraphs if para)
                         if not page_title or not extract:
                             continue
                         norm_title = page_title.lower()
@@ -523,7 +719,7 @@ class EvidenceVerificationService:
                         articles.append(
                             KnowledgeArticle(
                                 title=page_title[:500],
-                                extract=extract[:2000],
+                                extract=extract[:4000],
                                 url=safe_url,
                                 source_name="Wikipedia",
                             )
@@ -595,7 +791,7 @@ class EvidenceVerificationService:
                     provider="newsapi",
                     query=news_query,
                 )
-            payload = response.json()
+            payload = read_external_json(response)
             raw_articles = payload.get("articles") if isinstance(payload, dict) else None
             total_results = (
                 int(payload.get("totalResults") or 0) if isinstance(payload, dict) else 0
@@ -702,7 +898,7 @@ class EvidenceVerificationService:
                 provider="gdelt",
                 query=news_query,
             )
-        payload = response.json()
+        payload = read_external_json(response)
         raw_articles = payload.get("articles") if isinstance(payload, dict) else None
         articles: list[NewsCoverageArticle] = []
         seen_urls: set[str] = set()
@@ -788,7 +984,7 @@ class EvidenceVerificationService:
                 query=news_query,
             )
 
-        root = ET.fromstring(xml_text)
+        root = parse_external_xml(response.content)
         articles: list[NewsCoverageArticle] = []
         seen_urls: set[str] = set()
         for item in root.findall("./channel/item"):
@@ -833,6 +1029,229 @@ class EvidenceVerificationService:
             articles=articles,
         )
 
+    def _query_bing_news_rss(
+        self,
+        news_query: str,
+        *,
+        claim_text: str,
+        exclude_norm: str | None,
+    ) -> NewsVerificationSourceResult:
+        try:
+            with self._create_client() as client:
+                response = client.get(
+                    _BING_NEWS_RSS_ENDPOINT,
+                    params={"q": news_query, "format": "rss", "mkt": "en-US"},
+                )
+        except Exception as exc:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"Bing News RSS lookup failed ({type(exc).__name__}).",
+                provider="bing_news_rss",
+                query=news_query,
+            )
+        if response.status_code != 200:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"Bing News RSS returned HTTP {response.status_code}.",
+                provider="bing_news_rss",
+                query=news_query,
+            )
+        upper_head = (response.text or "")[:2048].upper()
+        if "<!DOCTYPE" in upper_head or "<!ENTITY" in upper_head:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason="Rejected unsafe XML DTD/ENTITY declarations in Bing RSS feed.",
+                provider="bing_news_rss",
+                query=news_query,
+            )
+        try:
+            root = parse_external_xml(response.content)
+        except Exception as exc:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"Bing News RSS XML parse failed ({type(exc).__name__}).",
+                provider="bing_news_rss",
+                query=news_query,
+            )
+
+        articles: list[NewsCoverageArticle] = []
+        seen_urls: set[str] = set()
+        for item in root.findall("./channel/item"):
+            art_url = _unwrap_bing_url(item.findtext("link"))
+            art_title = re.sub(r"\s+", " ", item.findtext("title") or "").strip()
+            if not art_url or not art_title:
+                continue
+            norm = _normalize_compare_url(art_url) or art_url.lower()
+            if (exclude_norm and norm == exclude_norm) or norm in seen_urls:
+                continue
+            seen_urls.add(norm)
+            source_name: str | None = None
+            for child in item:
+                if child.tag.endswith("Source") and child.text and child.text.strip():
+                    source_name = child.text.strip()[:255]
+                    break
+            if not source_name:
+                host = (urlparse(art_url).hostname or "").removeprefix("www.")
+                source_name = host[:255] or None
+            description = _clean_html_snippet(item.findtext("description"))
+            stance = classify_stance(claim_text, f"{art_title} {description or ''}")
+            articles.append(
+                NewsCoverageArticle(
+                    title=art_title[:500],
+                    source_name=source_name,
+                    author=None,
+                    url=art_url,
+                    published_at=_format_rss_pubdate(item.findtext("pubDate")),
+                    description=description,
+                    stance_hint=stance,
+                )
+            )
+            if len(articles) >= 6:
+                break
+
+        return NewsVerificationSourceResult(
+            status="available",
+            status_reason=(
+                f"Retrieved {len(articles)} direct news article(s) via Bing News RSS."
+                if articles
+                else "Bing News RSS returned no matching articles."
+            ),
+            provider="bing_news_rss",
+            query=news_query,
+            total_results=len(articles),
+            articles=articles,
+        )
+
+    def _query_ddg_lite(
+        self,
+        search_query: str,
+        *,
+        claim_text: str,
+        exclude_norm: str | None,
+    ) -> NewsVerificationSourceResult:
+        try:
+            with self._create_client() as client:
+                response = client.get(
+                    _DDG_LITE_ENDPOINT,
+                    params={"q": search_query, "kl": "wt-wt"},
+                )
+        except Exception as exc:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"DuckDuckGo Lite lookup failed ({type(exc).__name__}).",
+                provider="duckduckgo_lite",
+                query=search_query,
+            )
+        if response.status_code != 200 or not response.text:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"DuckDuckGo Lite returned HTTP {response.status_code}.",
+                provider="duckduckgo_lite",
+                query=search_query,
+            )
+
+        articles: list[NewsCoverageArticle] = []
+        seen_urls: set[str] = set()
+        try:
+            parser = _DDGLiteHTMLParser()
+            parser.feed(response.text)
+            parser.close()
+            for raw_href, art_title, snippet_text in parser.items:
+                art_url = _safe_http_url(_unwrap_ddg_href(raw_href))
+                if not art_url or not art_title:
+                    continue
+                host = (urlparse(art_url).hostname or "").removeprefix("www.")
+                if not host or "duckduckgo.com" in host or host == "news.google.com":
+                    continue
+                norm = _normalize_compare_url(art_url) or art_url.lower()
+                if (exclude_norm and norm == exclude_norm) or norm in seen_urls:
+                    continue
+                seen_urls.add(norm)
+                stance = classify_stance(claim_text, f"{art_title} {snippet_text or ''}")
+                articles.append(
+                    NewsCoverageArticle(
+                        title=art_title[:500],
+                        source_name=host[:255],
+                        author=None,
+                        url=art_url,
+                        published_at=None,
+                        description=snippet_text,
+                        stance_hint=stance,
+                    )
+                )
+                if len(articles) >= 6:
+                    break
+        except Exception as exc:
+            return NewsVerificationSourceResult(
+                status="error",
+                status_reason=f"DuckDuckGo Lite parse failed ({type(exc).__name__}).",
+                provider="duckduckgo_lite",
+                query=search_query,
+            )
+
+        return NewsVerificationSourceResult(
+            status="available",
+            status_reason=(
+                f"Retrieved {len(articles)} web article(s) via DuckDuckGo Lite."
+                if articles
+                else "DuckDuckGo Lite returned no matching results."
+            ),
+            provider="duckduckgo_lite",
+            query=search_query,
+            total_results=len(articles),
+            articles=articles,
+        )
+
+    def _enrich_direct_article_passages(
+        self,
+        articles: Sequence[NewsCoverageArticle],
+        *,
+        started: float,
+    ) -> dict[str, tuple[str, ...]]:
+        """Best-effort lead paragraph extraction for thin direct publisher URLs within budget."""
+        remaining = self._timeout_seconds - (time.perf_counter() - started)
+        if remaining < 8.0 or not articles:
+            return {}
+
+        targets: list[NewsCoverageArticle] = []
+        for art in articles:
+            host = (urlparse(art.url).hostname or "").lower()
+            if not host or host == "news.google.com":
+                continue
+            if _is_title_only_description(art.title, art.description):
+                targets.append(art)
+            if len(targets) >= 3:
+                break
+        if not targets:
+            return {}
+
+        passages_out: dict[str, tuple[str, ...]] = {}
+        try:
+            with self._create_client() as client:
+                for art in targets:
+                    if (self._timeout_seconds - (time.perf_counter() - started)) < 5.0:
+                        break
+                    try:
+                        resp = client.get(art.url, timeout=min(2.5, self._timeout_seconds / 4.0))
+                        ctype = (resp.headers.get("content-type") or "").lower()
+                        if resp.status_code != 200 or ("html" not in ctype and ctype):
+                            continue
+                        paras = _extract_article_paragraphs_html(resp.text)
+                        if paras:
+                            chunks = chunk_extract_passages(
+                                "\n\n".join(paras),
+                                max_chars=460,
+                                max_chunks=2,
+                                overlap_sentences=0,
+                            )
+                            if chunks:
+                                passages_out[art.url] = tuple(chunks)
+                    except Exception:
+                        continue
+        except Exception:
+            return passages_out
+        return passages_out
+
     def _run_news(
         self,
         news_query: str,
@@ -848,7 +1267,9 @@ class EvidenceVerificationService:
             )
 
         if self._enable_newsapi and self._newsapi_api_key:
-            return self._run_newsapi(news_query, claim_text=claim_text, exclude_url=exclude_url)
+            api_res = self._run_newsapi(news_query, claim_text=claim_text, exclude_url=exclude_url)
+            if api_res.articles or not self._enable_open_news_rag:
+                return api_res
 
         if not self._enable_open_news_rag:
             if not self._enable_newsapi:
@@ -862,15 +1283,23 @@ class EvidenceVerificationService:
             )
 
         exclude_norm = _normalize_compare_url(exclude_url)
+        rss_res: NewsVerificationSourceResult | None = None
         try:
             rss_res = self._query_google_news_rss(
                 news_query, claim_text=claim_text, exclude_norm=exclude_norm
             )
-            if rss_res.status == "available" and rss_res.articles:
+            if rss_res.status == "error" and "DTD/ENTITY" in (rss_res.status_reason or ""):
                 return rss_res
+            if rss_res.status == "available" and rss_res.articles:
+                has_direct_urls = any(
+                    urlparse(article.url).hostname not in {None, "news.google.com"}
+                    for article in rss_res.articles
+                )
+                if has_direct_urls:
+                    return rss_res
         except Exception as exc:
             logger.warning(
-                "Google News RSS lookup failed; trying GDELT fallback.",
+                "Google News RSS lookup failed; trying multi-source open web fallback.",
                 extra={"error_type": type(exc).__name__},
             )
             rss_res = NewsVerificationSourceResult(
@@ -880,29 +1309,148 @@ class EvidenceVerificationService:
                 query=news_query,
             )
 
-        if rss_res.status == "error" and "DTD/ENTITY" in (rss_res.status_reason or ""):
-            return rss_res
+        # Multi-source direct-URL retrieval: Bing RSS + GDELT + DuckDuckGo Lite (+ fact-check)
+        combined: list[NewsCoverageArticle] = []
+        seen_urls: set[str] = set()
+        seen_titles: set[str] = set()
+        direct_providers: list[str] = []
+
+        def _append_articles(
+            source_res: NewsVerificationSourceResult | None,
+            *,
+            direct_first: bool = True,
+        ) -> None:
+            if source_res is None or source_res.status != "available" or not source_res.articles:
+                return
+            added_any = False
+            for art in source_res.articles:
+                if direct_first and urlparse(art.url).hostname == "news.google.com":
+                    continue
+                url_norm = _normalize_compare_url(art.url) or art.url.lower()
+                title_norm = art.title.casefold().split(" - ")[0].strip()
+                if url_norm in seen_urls or (title_norm and title_norm in seen_titles):
+                    continue
+                seen_urls.add(url_norm)
+                if title_norm:
+                    seen_titles.add(title_norm)
+                combined.append(art)
+                added_any = True
+                if len(combined) >= 10:
+                    break
+            if added_any and source_res.provider and source_res.provider not in direct_providers:
+                direct_providers.append(source_res.provider)
+
+        bing_res = self._query_bing_news_rss(
+            news_query, claim_text=claim_text, exclude_norm=exclude_norm
+        )
+        _append_articles(bing_res)
 
         try:
-            gdelt_res = self._query_gdelt(
+            gdelt_res: NewsVerificationSourceResult | None = self._query_gdelt(
                 news_query, claim_text=claim_text, exclude_norm=exclude_norm
             )
-            if gdelt_res.status == "available":
-                return gdelt_res
-            return rss_res if rss_res.status == "available" else gdelt_res
-        except Exception as exc:
-            logger.warning(
-                "GDELT news fallback failed cleanly.",
-                extra={"error_type": type(exc).__name__},
+        except Exception:
+            gdelt_res = None
+        _append_articles(gdelt_res)
+
+        if len(combined) < 5 and "fact" not in news_query.lower():
+            bing_fc_res = self._query_bing_news_rss(
+                f"{news_query} fact check",
+                claim_text=claim_text,
+                exclude_norm=exclude_norm,
             )
-            if rss_res.status == "available":
-                return rss_res
+            _append_articles(bing_fc_res)
+
+        # Keep remaining direct articles from rss_res first, then fallback wrapper items
+        if rss_res is not None and rss_res.status == "available" and rss_res.articles:
+            _append_articles(rss_res, direct_first=True)
+            if len(combined) < 6:
+                _append_articles(rss_res, direct_first=False)
+
+        if combined:
+            if rss_res is not None and rss_res.status == "available" and rss_res.articles:
+                primary_provider = "google_news_rss"
+            elif direct_providers:
+                primary_provider = direct_providers[0]
+            else:
+                primary_provider = "gdelt"
             return NewsVerificationSourceResult(
+                status="available",
+                status_reason=(
+                    f"Retrieved {len(combined)} news/web item(s) across "
+                    f"{', '.join(direct_providers or [primary_provider])}."
+                ),
+                provider=primary_provider,
+                query=news_query,
+                total_results=len(combined),
+                articles=combined,
+            )
+
+        if rss_res is not None and rss_res.status == "available":
+            return rss_res
+        if bing_res.status == "available":
+            return bing_res
+        if gdelt_res is not None and gdelt_res.status == "available":
+            return gdelt_res
+        return (
+            rss_res
+            if rss_res is not None
+            else NewsVerificationSourceResult(
                 status="error",
-                status_reason=f"Open news lookup failed ({type(exc).__name__}).",
+                status_reason="Open news lookup failed across providers.",
                 provider="gdelt",
                 query=news_query,
             )
+        )
+
+    def _try_adaptive_news(
+        self,
+        *,
+        claims: list[tuple[str, float]],
+        passages: list[EvidencePassage],
+        result: NewsVerificationSourceResult,
+        initial_query: str,
+        source_url: str | None,
+        started: float,
+    ) -> NewsVerificationSourceResult | None:
+        """Make one targeted search when the leading claims lack direct evidence."""
+        providers = 3 if self._enable_newsapi and self._newsapi_api_key else 2
+        lookup_budget = providers * min(self._timeout_seconds, 6.0)
+        if not (
+            self._enable_adaptive_news
+            and claims
+            and self._timeout_seconds - (time.perf_counter() - started) > lookup_budget + 1.0
+        ):
+            return None
+        if result.status == "error" and "DTD/ENTITY" in (result.status_reason or ""):
+            return None
+
+        answered = {
+            passage.matched_claim_index
+            for passage in passages
+            if passage.relevance_score >= 0.32
+            and passage.stance in {"corroborating", "contradicting"}
+        }
+        primary_terms = set(tokenize_terms(initial_query))
+        shorter_lead: tuple[str, str] | None = None
+        for index, (claim, _) in enumerate(claims[:2]):
+            if index in answered:
+                continue
+            targeted, _ = build_search_queries(claim)
+            targeted_terms = set(tokenize_terms(targeted))
+            if len(targeted_terms) < 2:
+                continue
+            if targeted_terms != primary_terms:
+                return self._run_news(targeted, claim_text=claim, exclude_url=source_url)
+            shorter_query = " ".join(targeted.split()[:4])
+            shorter_terms = set(tokenize_terms(shorter_query))
+            if 2 <= len(shorter_terms) < len(primary_terms) and shorter_lead is None:
+                shorter_lead = (shorter_query, claim)
+        if shorter_lead:
+            return self._run_news(
+                shorter_lead[0], claim_text=shorter_lead[1], exclude_url=source_url
+            )
+        return None
 
     def _compute_overall_status(
         self,
@@ -953,6 +1501,8 @@ class EvidenceVerificationService:
         title: str | None = None,
         entities: Sequence[NamedEntity] | None = None,
         source_url: str | None = None,
+        skip_cache: bool = False,
+        include_title_as_claim: bool = True,
     ) -> EvidenceVerificationResult:
         """Run concurrent multi-source RAG verification without throwing to callers."""
         started = time.perf_counter()
@@ -989,14 +1539,20 @@ class EvidenceVerificationService:
             title=title,
             entities=entities,
             source_url=source_url,
+            include_title_as_claim=include_title_as_claim,
         )
-        cached = self._get_cached(cache_key)
+        cached = None if skip_cache else self._get_cached(cache_key)
         if cached is not None:
             elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
             return cached.model_copy(update={"cache_hit": True, "processing_ms": elapsed_ms})
 
+        claim_title = title if include_title_as_claim else None
+        minimum_claim_chars = 20 if include_title_as_claim else 10
         local_claims = extract_prioritized_claims(
-            cleaned_text, title=title, entities=entities, limit=3
+            cleaned_text,
+            title=claim_title,
+            entities=entities,
+            minimum_chars=minimum_claim_chars,
         )
         claim_queries = [claim_text for claim_text, _ in local_claims[:2]]
         news_query, wiki_queries = build_search_queries(
@@ -1004,7 +1560,7 @@ class EvidenceVerificationService:
         )
         lead_claim = claim_queries[0] if claim_queries else (title or news_query)
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             cb_future = pool.submit(self._run_claimbuster, cleaned_text)
             fc_future = pool.submit(self._run_fact_check, claim_queries)
             news_future = pool.submit(
@@ -1018,19 +1574,32 @@ class EvidenceVerificationService:
                 if self._enable_wikipedia_rag
                 else None
             )
+            publisher_future = (
+                pool.submit(self._publisher_scraper.discover, claim_queries)
+                if self._publisher_scraper and claim_queries
+                else None
+            )
 
             claimbuster_res = cb_future.result()
             fact_check_res = fc_future.result()
             news_res = news_future.result()
             knowledge_res = wiki_future.result() if wiki_future is not None else None
+            discovered = publisher_future.result() if publisher_future is not None else []
+
+        publisher_labels: dict[str, str] = {}
+        publisher_passages: dict[str, tuple[str, ...]] = {}
+        if self._publisher_scraper and claim_queries:
+            news_res, publisher_labels, publisher_passages = self._publisher_scraper.enrich(
+                news_res, discovered, claim_queries, source_url
+            )
 
         external_scores = {c.sentence.lower(): c.score for c in claimbuster_res.top_claims}
         prioritized_claims = extract_prioritized_claims(
             cleaned_text,
-            title=title,
+            title=claim_title,
             entities=entities,
             external_scores=external_scores or None,
-            limit=3,
+            minimum_chars=minimum_claim_chars,
         )
 
         raw_passages: list[RawCandidatePassage] = []
@@ -1056,7 +1625,12 @@ class EvidenceVerificationService:
 
         if knowledge_res is not None:
             for wiki_art in knowledge_res.articles:
-                chunks = chunk_extract_passages(wiki_art.extract, max_chunks=2)
+                chunks = chunk_extract_passages(
+                    wiki_art.extract,
+                    max_chars=460,
+                    max_chunks=8,
+                    overlap_sentences=1,
+                )
                 for chunk in chunks:
                     raw_passages.append(
                         RawCandidatePassage(
@@ -1070,34 +1644,106 @@ class EvidenceVerificationService:
                         )
                     )
 
-        news_provider_label = {
-            "newsapi": "NewsAPI",
-            "gdelt": "GDELT News",
-            "google_news_rss": "Google News",
-        }.get(news_res.provider or "", news_res.provider or "News")
-        for article in news_res.articles:
-            raw_passages.append(
-                RawCandidatePassage(
-                    source_type="news",
-                    provider=news_provider_label,
-                    title=article.title,
-                    snippet=article.description or article.title,
-                    url=article.url,
-                    publisher=article.source_name,
-                    published_at=article.published_at,
+        def add_news_passages(
+            articles: Sequence[NewsCoverageArticle], provider: str | None
+        ) -> None:
+            provider_label = _NEWS_PROVIDER_LABELS.get(provider or "", provider or "News")
+            for article in articles:
+                snippets = publisher_passages.get(article.url) or (
+                    article.description or article.title,
                 )
-            )
+                for snippet in snippets:
+                    raw_passages.append(
+                        RawCandidatePassage(
+                            source_type="news",
+                            provider=publisher_labels.get(article.url, provider_label),
+                            title=article.title,
+                            snippet=snippet,
+                            url=article.url,
+                            publisher=article.source_name,
+                            published_at=article.published_at,
+                        )
+                    )
 
+        if news_res.articles:
+            direct_snippets = self._enrich_direct_article_passages(
+                news_res.articles,
+                started=started,
+            )
+            for url_key, chunks in direct_snippets.items():
+                publisher_passages.setdefault(url_key, chunks)
+
+        add_news_passages(news_res.articles, news_res.provider)
         evidence_passages = rerank_evidence_passages(
             prioritized_claims,
             raw_passages,
             entities=entities,
             limit=8,
             nli_classifier=self._nli_classifier,
+            sentence_embedder=self._sentence_embedder,
+            cross_encoder_reranker=self._cross_encoder_reranker,
         )
+        followup = self._try_adaptive_news(
+            claims=prioritized_claims,
+            passages=evidence_passages,
+            result=news_res,
+            initial_query=news_query,
+            source_url=source_url,
+            started=started,
+        )
+        if followup and followup.articles:
+            if (
+                self._publisher_scraper
+                and claim_queries
+                and self._timeout_seconds - (time.perf_counter() - started) > 12.0
+            ):
+                followup, labels, snippets = self._publisher_scraper.enrich(
+                    followup, (), claim_queries, source_url
+                )
+                publisher_labels.update(labels)
+                publisher_passages.update(snippets)
+            seen = {news_story_key(article.url) for article in news_res.articles}
+            extra_articles = []
+            for article in followup.articles:
+                key = news_story_key(article.url)
+                if key not in seen:
+                    extra_articles.append(article)
+                    seen.add(key)
+                if len(news_res.articles) + len(extra_articles) >= 10:
+                    break
+            if extra_articles:
+                add_news_passages(extra_articles, followup.provider)
+                articles = [*news_res.articles, *extra_articles]
+                news_res = news_res.model_copy(
+                    update={
+                        "status": "available",
+                        "provider": news_res.provider if news_res.articles else followup.provider,
+                        "query": news_res.query if news_res.articles else followup.query,
+                        "total_results": max(
+                            news_res.total_results, followup.total_results, len(articles)
+                        ),
+                        "articles": articles,
+                        "status_reason": (
+                            f"Retrieved {len(articles)} news result(s), including "
+                            f"{len(extra_articles)} from the targeted follow-up search."
+                        ),
+                    }
+                )
+                evidence_passages = rerank_evidence_passages(
+                    prioritized_claims,
+                    raw_passages,
+                    entities=entities,
+                    limit=8,
+                    nli_classifier=self._nli_classifier,
+                    sentence_embedder=self._sentence_embedder,
+                    cross_encoder_reranker=self._cross_encoder_reranker,
+                )
 
         # Backfill passage-derived relevance/stance onto structured source items.
-        passage_by_url = {p.url: p for p in evidence_passages if p.url}
+        passage_by_url = {}
+        for passage in evidence_passages:
+            if passage.url:
+                passage_by_url.setdefault(passage.url, passage)
         if news_res.articles:
             updated_articles: list[NewsCoverageArticle] = []
             for article in news_res.articles:
@@ -1108,6 +1754,11 @@ class EvidenceVerificationService:
                             update={
                                 "relevance_score": matched_p.relevance_score,
                                 "stance_hint": matched_p.stance,
+                                "description": (
+                                    matched_p.snippet
+                                    if article.url in publisher_passages
+                                    else article.description
+                                ),
                             }
                         )
                     )
@@ -1125,9 +1776,21 @@ class EvidenceVerificationService:
                 updated_wiki.append(wiki_art.model_copy(update={"relevance_score": best_rel}))
             knowledge_res = knowledge_res.model_copy(update={"articles": updated_wiki})
 
+        event_clusters = build_event_clusters(prioritized_claims, evidence_passages)
         claims, overall_verdict, evidence_confidence, grounded_summary = (
-            evaluate_claims_and_synthesize(prioritized_claims, evidence_passages)
+            evaluate_claims_and_synthesize(
+                prioritized_claims,
+                evidence_passages,
+                event_clusters=event_clusters,
+                enable_decisive_verdicts=self._enable_decisive_verdicts,
+            )
         )
+        if evidence_confidence is None:
+            evidence_confidence = compute_calibrated_verification_confidence(
+                claims,
+                evidence_passages,
+                overall_verdict,
+            )
         overall_status, status_reason = self._compute_overall_status(
             fact_check_res=fact_check_res,
             claimbuster_res=claimbuster_res,
@@ -1150,6 +1813,7 @@ class EvidenceVerificationService:
             knowledge_base=knowledge_res,
             claims=claims,
             evidence_passages=evidence_passages,
+            event_clusters=event_clusters,
         )
         self._put_cached(cache_key, result)
         return result
@@ -1202,3 +1866,95 @@ def build_verification_key_findings(verification: EvidenceVerificationResult) ->
             f"page(s): {titles}."
         )
     return findings[:5]
+
+
+_VERDICT_LABELS: dict[str, str] = {
+    "supported": "Corroborated / Supported",
+    "partially_supported": "Partially Supported",
+    "contested": "Contested Evidence",
+    "refuted": "Refuted / Contradicted",
+    "unverified": "Insufficient Evidence",
+}
+
+
+def _markdown_text(text: str) -> str:
+    escaped = html.escape(" ".join(text.split()), quote=False)
+    return re.sub(r"([\\`*_{}\[\]()#+.!|~])", r"\\\1", escaped)
+
+
+def build_proof_markdown(claim: str, verification: EvidenceVerificationResult) -> str:
+    """Format the claim and retrieved evidence as a cited Markdown report."""
+    verdict_label = _VERDICT_LABELS.get(verification.overall_verdict, "Insufficient Evidence")
+    lines: list[str] = [
+        "# Claim Investigation Report",
+        "",
+        f"**Submitted Claim:** {_markdown_text(claim)}",
+        f"**Verdict:** {verdict_label}",
+        "",
+        "Review the cited passages and check whether the documents share an original source.",
+        "",
+    ]
+
+    if verification.grounded_summary:
+        lines.extend(
+            [
+                "## Evidence Summary",
+                _markdown_text(verification.grounded_summary),
+                "",
+            ]
+        )
+
+    if verification.claims:
+        lines.append("## Claim-by-Claim Evaluation")
+        for idx, item in enumerate(verification.claims, start=1):
+            refs = ", ".join(f"[{_markdown_text(eid)}]" for eid in item.evidence_ids) or "None"
+            lines.append(
+                f'{idx}. **{item.status.title()}** — "{_markdown_text(item.claim_text)}" '
+                f"(Supporting: {item.supporting_count}, Contradicting: {item.contradicting_count}, "
+                f"Related: {item.related_count}; Citations: {refs})"
+            )
+            lines.append(f"   - {_markdown_text(item.rationale)}")
+        lines.append("")
+
+    if verification.event_clusters:
+        lines.append("## Detected Event Clusters")
+        for cluster in verification.event_clusters:
+            refs = ", ".join(f"[{_markdown_text(eid)}]" for eid in cluster.passage_ids)
+            pubs = ", ".join(_markdown_text(pub) for pub in cluster.publishers)
+            date_part = (
+                f" | Date: {_markdown_text(cluster.event_date)}" if cluster.event_date else ""
+            )
+            coh_part = (
+                f" | Coherence: {round(cluster.coherence_score * 100)}%"
+                if cluster.coherence_score is not None
+                else ""
+            )
+            pub_part = f" | Sources: {pubs}" if pubs else ""
+            lines.append(
+                f"- **Event #{cluster.cluster_id}: {_markdown_text(cluster.label)}** "
+                f"(Stance: {cluster.stance}{date_part}{coh_part}{pub_part}; "
+                f"Passages: {refs})"
+            )
+            if cluster.summary:
+                lines.append(f"  > {_markdown_text(cluster.summary)}")
+        lines.append("")
+
+    lines.append("## Evidence Citations")
+    if verification.evidence_passages:
+        for p in verification.evidence_passages:
+            source_name = _markdown_text(p.publisher or p.provider)
+            rel_pct = round(p.relevance_score * 100)
+            rating_part = f" | Rating: {_markdown_text(p.rating)}" if p.rating else ""
+            date_part = f" | Published: {_markdown_text(p.published_at)}" if p.published_at else ""
+            event_part = f" | Event #{p.event_cluster}" if p.event_cluster else ""
+            lines.append(
+                f"- **[{_markdown_text(p.id)}] {_markdown_text(p.title)}** "
+                f"({source_name} · Stance: {p.stance} · "
+                f"Relevance: {rel_pct}%{rating_part}{date_part}{event_part})"
+            )
+            lines.append(f"  > {_markdown_text(p.snippet)}")
+            if source_url := _safe_http_url(p.url):
+                lines.append(f"  Source: <{source_url}>")
+    else:
+        lines.append("- No matching external evidence passages were retrieved from live sources.")
+    return "\n".join(lines)

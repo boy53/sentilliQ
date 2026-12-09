@@ -1,13 +1,19 @@
 import {
   BookOpen,
+  Check,
   CheckCircle2,
+  Copy,
+  Download,
   ExternalLink,
   Globe,
+  Layers,
   Newspaper,
   ShieldCheck,
 } from "lucide-react";
+import { useState } from "react";
 import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
@@ -17,6 +23,7 @@ import {
 } from "../../components/ui";
 import type {
   ClaimVerificationStatus,
+  EventClusterStance,
   EvidenceSourceType,
   EvidenceVerdict,
   EvidenceVerificationResult,
@@ -81,6 +88,16 @@ const CLAIM_STATUS_CONFIG: Record<
   unverified: { label: "Unverified", variant: "neutral" },
 };
 
+const CLUSTER_STANCE_CONFIG: Record<
+  EventClusterStance,
+  { label: string; variant: BadgeVariant }
+> = {
+  corroborating: { label: "Corroborating", variant: "success" },
+  contradicting: { label: "Contradicting", variant: "danger" },
+  contested: { label: "Contested", variant: "warning" },
+  related: { label: "Related event", variant: "info" },
+};
+
 const SOURCE_TYPE_LABELS: Record<EvidenceSourceType, string> = {
   fact_check: "Fact-check",
   wikipedia: "Wikipedia",
@@ -97,6 +114,9 @@ function formatNewsProviderName(provider: string | null | undefined): string {
   if (provider === "newsapi") {
     return "NewsAPI";
   }
+  if (provider === "publisher_rss") {
+    return "Publisher news feeds";
+  }
   return "News coverage cross-check";
 }
 
@@ -108,13 +128,95 @@ function SourceStatusBadge({ status }: { status: VerificationSourceStatus }) {
   return <Badge variant={cfg.variant}>{cfg.label}</Badge>;
 }
 
+function markdownText(text: string): string {
+  return text
+    .trim()
+    .replace(/\s+/g, " ")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/[\\`*_{}[\]()#+.!|~]/g, "\\$&");
+}
+
+function buildClientProofMarkdown(
+  verification: EvidenceVerificationResult,
+  claimText?: string,
+): string {
+  const verdict =
+    VERDICT_CONFIG[verification.overall_verdict ?? "unverified"]?.label ??
+    "Unverified";
+  const lines = ["# Claim Investigation Report", ""];
+  if (claimText) {
+    lines.push(`**Submitted Claim:** ${markdownText(claimText)}`);
+  }
+  lines.push(
+    `**Verdict:** ${verdict}`,
+    "",
+    "Review the cited passages and check whether the documents share an original source.",
+    "",
+  );
+  if (verification.grounded_summary) {
+    lines.push(
+      "## Evidence Summary",
+      markdownText(verification.grounded_summary),
+      "",
+    );
+  }
+  const eventClusters = verification.event_clusters ?? [];
+  if (eventClusters.length > 0) {
+    lines.push("## Detected Event Clusters");
+    for (const cluster of eventClusters) {
+      const refs = cluster.passage_ids
+        .map((eid) => `[${markdownText(eid)}]`)
+        .join(", ");
+      const cohPart =
+        cluster.coherence_score != null
+          ? ` · Coherence: ${formatScorePercent(cluster.coherence_score)}`
+          : "";
+      const datePart = cluster.event_date
+        ? ` · Date: ${markdownText(cluster.event_date)}`
+        : "";
+      lines.push(
+        `- **Event #${cluster.cluster_id}: ${markdownText(cluster.label)}** (${cluster.stance}${datePart}${cohPart}; Passages: ${refs})`,
+      );
+      if (cluster.summary) {
+        lines.push(`  > ${markdownText(cluster.summary)}`);
+      }
+    }
+    lines.push("");
+  }
+  lines.push("## Evidence Citations");
+  const passages = verification.evidence_passages ?? [];
+  if (passages.length === 0) {
+    lines.push("- No matching external evidence passages retrieved.");
+  } else {
+    for (const p of passages) {
+      lines.push(
+        `- **[${markdownText(p.id)}] ${markdownText(p.title)}** (${markdownText(p.publisher ?? p.provider)} · ${p.stance} · ${formatScorePercent(p.relevance_score)})`,
+      );
+      lines.push(`  > ${markdownText(p.snippet)}`);
+      const source = toSafeHttpUrl(p.url);
+      if (source) {
+        lines.push(`  Source: <${source}>`);
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
 export function VerificationEvidenceSection({
   urlExtraction,
   verification,
+  claimText,
+  proofMarkdown,
 }: {
   urlExtraction?: UrlExtractionSummary | null;
   verification?: EvidenceVerificationResult | null;
+  claimText?: string;
+  proofMarkdown?: string | null;
 }) {
+  const [copiedProof, setCopiedProof] = useState(false);
+
   if (!urlExtraction && !verification) {
     return null;
   }
@@ -122,11 +224,55 @@ export function VerificationEvidenceSection({
   const safeSubmittedUrl = toSafeHttpUrl(urlExtraction?.final_url);
   const claims = verification?.claims ?? [];
   const passages = verification?.evidence_passages ?? [];
+  const eventClusters = verification?.event_clusters ?? [];
   const knowledge = verification?.knowledge_base ?? null;
   const hasRagBreakdown = passages.length > 0 || claims.length > 0;
   const overallVerdict = verification?.overall_verdict ?? "unverified";
   const verdictCfg =
     VERDICT_CONFIG[overallVerdict] ?? VERDICT_CONFIG.unverified;
+
+  const supportingCount = passages.filter(
+    (p) => p.stance === "corroborating",
+  ).length;
+  const contradictingCount = passages.filter(
+    (p) => p.stance === "contradicting",
+  ).length;
+  const relatedCount = passages.filter((p) => p.stance === "related").length;
+
+  const resolvedProof = verification
+    ? proofMarkdown || buildClientProofMarkdown(verification, claimText)
+    : "";
+
+  const handleCopyProof = () => {
+    if (
+      !resolvedProof ||
+      typeof navigator === "undefined" ||
+      !navigator.clipboard?.writeText
+    ) {
+      return;
+    }
+    void navigator.clipboard.writeText(resolvedProof).then(() => {
+      setCopiedProof(true);
+      window.setTimeout(() => setCopiedProof(false), 1800);
+    });
+  };
+
+  const handleDownloadProof = () => {
+    if (!resolvedProof || typeof document === "undefined") {
+      return;
+    }
+    const blob = new Blob([resolvedProof], {
+      type: "text/markdown;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sentilliq-claim-investigation.md";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-6">
@@ -225,6 +371,39 @@ export function VerificationEvidenceSection({
               >
                 {verification.status}
               </Badge>
+              {resolvedProof && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCopyProof}
+                    leftIcon={
+                      copiedProof ? (
+                        <Check
+                          className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )
+                    }
+                  >
+                    {copiedProof ? "Copied report" : "Copy report"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleDownloadProof}
+                    leftIcon={
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    }
+                  >
+                    Download .md
+                  </Button>
+                </>
+              )}
             </div>
           </CardHeader>
 
@@ -243,7 +422,7 @@ export function VerificationEvidenceSection({
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums text-ink-secondary">
                     {verification.evidence_confidence != null && (
                       <span>
-                        Evidence confidence:{" "}
+                        Legacy evidence score:{" "}
                         <strong className="font-semibold text-ink">
                           {formatScorePercent(verification.evidence_confidence)}
                         </strong>
@@ -257,6 +436,19 @@ export function VerificationEvidenceSection({
                 <p className="mt-1.5 leading-relaxed text-ink-secondary">
                   {verification.grounded_summary}
                 </p>
+                {passages.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2.5 text-[11px]">
+                    <Badge variant="success" className="tabular-nums">
+                      {supportingCount} supporting
+                    </Badge>
+                    <Badge variant="danger" className="tabular-nums">
+                      {contradictingCount} contradicting
+                    </Badge>
+                    <Badge variant="info" className="tabular-nums">
+                      {relatedCount} related context
+                    </Badge>
+                  </div>
+                )}
               </div>
             )}
 
@@ -303,13 +495,114 @@ export function VerificationEvidenceSection({
                             {claim.related_count} related
                           </span>
                           {claim.evidence_ids.map((eid) => (
-                            <Badge
+                            <a
                               key={eid}
-                              variant="info"
-                              className="tabular-nums"
+                              href={`#evidence-${eid}`}
+                              className="inline-flex focus:outline-none"
                             >
-                              [{eid}]
+                              <Badge
+                                variant="info"
+                                className="tabular-nums hover:underline"
+                              >
+                                [{eid}]
+                              </Badge>
+                            </a>
+                          ))}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {/* HDBSCAN Event Clusters */}
+            {eventClusters.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Layers
+                      className="h-3.5 w-3.5 text-accent"
+                      aria-hidden="true"
+                    />
+                    Detected event clusters ({eventClusters.length})
+                  </h4>
+                  <span className="text-[11px] text-ink-muted">
+                    HDBSCAN groups on BERT + lexical similarity
+                  </span>
+                </div>
+                <ul className="space-y-2">
+                  {eventClusters.map((cluster) => {
+                    const clusterCfg =
+                      CLUSTER_STANCE_CONFIG[cluster.stance] ??
+                      CLUSTER_STANCE_CONFIG.related;
+                    return (
+                      <li
+                        key={cluster.cluster_id}
+                        id={`event-cluster-${cluster.cluster_id}`}
+                        className="scroll-mt-20 rounded-lg border border-border-subtle bg-elevated/35 p-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant="info" className="tabular-nums">
+                                Event #{cluster.cluster_id}
+                              </Badge>
+                              <Badge variant={clusterCfg.variant}>
+                                {clusterCfg.label}
+                              </Badge>
+                              {cluster.event_date && (
+                                <Badge
+                                  variant="outline"
+                                  className="font-mono tabular-nums"
+                                >
+                                  {cluster.event_date}
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="font-semibold text-ink">
+                              {cluster.label}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className="tabular-nums">
+                              {cluster.source_count}{" "}
+                              {cluster.source_count === 1
+                                ? "source"
+                                : "sources"}
                             </Badge>
+                            {cluster.coherence_score != null && (
+                              <Badge variant="neutral" className="tabular-nums">
+                                Coherence{" "}
+                                {formatScorePercent(cluster.coherence_score)}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        {cluster.summary && (
+                          <p className="mt-1.5 leading-relaxed text-ink-secondary">
+                            {cluster.summary}
+                          </p>
+                        )}
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                          {cluster.publishers.length > 0 && (
+                            <span>
+                              Sources: {cluster.publishers.join(", ")}
+                            </span>
+                          )}
+                          {cluster.passage_ids.map((eid) => (
+                            <a
+                              key={eid}
+                              href={`#evidence-${eid}`}
+                              className="inline-flex focus:outline-none"
+                            >
+                              <Badge
+                                variant="outline"
+                                className="tabular-nums hover:underline"
+                              >
+                                [{eid}]
+                              </Badge>
+                            </a>
                           ))}
                         </div>
                       </li>
@@ -327,7 +620,7 @@ export function VerificationEvidenceSection({
                     Ranked evidence passages ({passages.length})
                   </h4>
                   <span className="text-[11px] text-ink-muted">
-                    Ordered by BM25 relevance &amp; entity match
+                    Ordered by relevance to the claim
                   </span>
                 </div>
                 <ul className="space-y-2.5">
@@ -335,10 +628,17 @@ export function VerificationEvidenceSection({
                     const safeUrl = toSafeHttpUrl(passage.url);
                     const stanceCfg =
                       STANCE_CONFIG[passage.stance] ?? STANCE_CONFIG.related;
+                    const sameEvent = passage.event_cluster
+                      ? passages.find(
+                          (other) =>
+                            other.event_cluster === passage.event_cluster,
+                        )
+                      : undefined;
                     return (
                       <li
                         key={passage.id}
-                        className="rounded-lg border border-border-subtle bg-elevated/40 p-3"
+                        id={`evidence-${passage.id}`}
+                        className="scroll-mt-20 rounded-lg border border-border-subtle bg-elevated/40 p-3"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1 space-y-1">
@@ -376,10 +676,29 @@ export function VerificationEvidenceSection({
                             )}
                           </div>
                           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            {passage.event_cluster && (
+                              <a
+                                href={`#event-cluster-${passage.event_cluster}`}
+                                className="inline-flex focus:outline-none"
+                              >
+                                <Badge
+                                  variant="info"
+                                  className="tabular-nums hover:underline"
+                                >
+                                  Event #{passage.event_cluster}
+                                </Badge>
+                              </a>
+                            )}
                             <Badge variant="outline" className="tabular-nums">
                               Match{" "}
                               {formatScorePercent(passage.relevance_score)}
                             </Badge>
+                            {passage.semantic_score != null && (
+                              <Badge variant="neutral" className="tabular-nums">
+                                BERT{" "}
+                                {formatScorePercent(passage.semantic_score)}
+                              </Badge>
+                            )}
                             <Badge variant={stanceCfg.variant}>
                               {stanceCfg.label}
                             </Badge>
@@ -396,6 +715,14 @@ export function VerificationEvidenceSection({
                             <span className="font-mono tabular-nums">
                               {formatTimestamp(passage.published_at)}
                             </span>
+                          )}
+                          {sameEvent && sameEvent.id !== passage.id && (
+                            <a
+                              href={`#evidence-${sameEvent.id}`}
+                              className="hover:underline"
+                            >
+                              Same event as [{sameEvent.id}]
+                            </a>
                           )}
                         </div>
                       </li>

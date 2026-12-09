@@ -1,0 +1,11 @@
+{
+  "model_id": "efficientnet-b0-manipulation-commercial",
+  "split": "valid",
+  "samples": 361,
+  "best_temperature": 1.45,
+  "nll_before": 0.173403,
+  "nll_after": 0.159482,
+  "ece_before": 0.034513,
+  "ece_after": 0.019266,
+  "calibrated_at": "2026-12-09T15:05:32.392439+00:00"
+}

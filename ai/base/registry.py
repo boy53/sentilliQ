@@ -34,6 +34,7 @@ class RegistryEntry(ContractBaseModel):
     is_baseline: bool = False
     calibrated: bool = False
     license: str | None = Field(default=None, max_length=256)
+    commercial_use_approved: bool = False
 
 
 class ModelRegistry(ContractBaseModel):

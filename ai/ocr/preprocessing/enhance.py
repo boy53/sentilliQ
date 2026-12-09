@@ -91,7 +91,11 @@ def preprocess_frame_for_ocr(
         new_h = max(1, int(round(orig_h * factor)))
         work = cv2.resize(work, (new_w, new_h), interpolation=cv2.INTER_AREA)
     elif longest < cfg.min_upscale_edge:
-        factor = min(2.0, cfg.min_upscale_edge / float(longest))
+        factor = min(
+            2.0,
+            cfg.min_upscale_edge / float(max(1, longest)),
+            cfg.max_canvas_edge / float(max(1, longest)),
+        )
         new_w = max(1, int(round(orig_w * factor)))
         new_h = max(1, int(round(orig_h * factor)))
         work = cv2.resize(work, (new_w, new_h), interpolation=cv2.INTER_CUBIC)

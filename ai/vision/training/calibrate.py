@@ -102,7 +102,10 @@ def calibrate_vision_model(
     nll_before = negative_log_likelihood(y_true, probs_before)
     ece_before = expected_calibration_error(y_true, probs_before)
 
-    candidates = [round(0.50 + 0.05 * step, 2) for step in range(91)]
+    # Avoid over-sharpening (T < 1.0) when validation accuracy is already near 100%,
+    # which inflates out-of-domain ECE.
+    min_temp_step = 10 if nll_before < 0.05 else 0
+    candidates = [round(0.50 + 0.05 * step, 2) for step in range(min_temp_step, 91)]
     best_temp = 1.0
     best_nll = float("inf")
     for temp in candidates:

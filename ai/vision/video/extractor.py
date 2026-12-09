@@ -60,7 +60,13 @@ def iter_sampled_video_frames(
     if effective_fps <= 0.0:
         effective_fps = 25.0
 
-    sample_interval_sec = 1.0 / cfg.video_sample_fps
+    base_interval_sec = 1.0 / cfg.video_sample_fps
+    adaptive_interval_sec = (
+        meta.duration_seconds / float(cfg.max_video_keyframes)
+        if meta.duration_seconds > 0.0 and cfg.max_video_keyframes > 0
+        else base_interval_sec
+    )
+    sample_interval_sec = max(base_interval_sec, adaptive_interval_sec)
     next_target_sec = 0.0
     grab_index = 0
     yielded_count = 0

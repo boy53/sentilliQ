@@ -1,0 +1,110 @@
+{
+  "model_id": "tinybert-4l-credibility-v2-1",
+  "version": "2.1.0",
+  "task": "credibility",
+  "split": "valid",
+  "samples": 3431,
+  "temperature": 1.15,
+  "calibrated": true,
+  "threshold": 0.5,
+  "evaluated_at": "2026-12-06T16:52:23.090374+00:00",
+  "raw_metrics": {
+    "total": 3431,
+    "accuracy": 0.876129,
+    "macro_f1": 0.875764,
+    "weighted_f1": 0.876143,
+    "per_class": {
+      "reliable": {
+        "precision": 0.867159,
+        "recall": 0.870908,
+        "f1": 0.869029,
+        "support": 1619
+      },
+      "fake": {
+        "precision": 0.884211,
+        "recall": 0.880795,
+        "f1": 0.882499,
+        "support": 1812
+      }
+    },
+    "confusion_matrix": [
+      [
+        1410,
+        209
+      ],
+      [
+        216,
+        1596
+      ]
+    ]
+  },
+  "ece": 0.029959,
+  "brier_score": 0.163286,
+  "nll": 0.252876,
+  "polarity_metrics": {
+    "total": 3431,
+    "accuracy": 0.876129,
+    "macro_f1": 0.875764,
+    "weighted_f1": 0.876143,
+    "per_class": {
+      "reliable": {
+        "precision": 0.867159,
+        "recall": 0.870908,
+        "f1": 0.869029,
+        "support": 1619
+      },
+      "fake": {
+        "precision": 0.884211,
+        "recall": 0.880795,
+        "f1": 0.882499,
+        "support": 1812
+      }
+    },
+    "confusion_matrix": [
+      [
+        1410,
+        209
+      ],
+      [
+        216,
+        1596
+      ]
+    ]
+  },
+  "roc_auc_fake": 0.961776,
+  "verdict_distribution": {
+    "potentially_reliable": 1328,
+    "uncertain": 668,
+    "potentially_fake": 1435
+  },
+  "selective": {
+    "threshold": 0.5,
+    "total": 3431,
+    "accepted": 2763,
+    "rejected": 668,
+    "coverage": 0.805305,
+    "selective_accuracy": 0.946797
+  },
+  "length_slices": {
+    "<15": {
+      "count": 454,
+      "accuracy": 0.660793,
+      "macro_f1": 0.644916
+    },
+    "15-30": {
+      "count": 549,
+      "accuracy": 0.673953,
+      "macro_f1": 0.660827
+    },
+    "31-60": {
+      "count": 133,
+      "accuracy": 0.75188,
+      "macro_f1": 0.7491
+    },
+    ">60": {
+      "count": 2295,
+      "accuracy": 0.974292,
+      "macro_f1": 0.974287
+    }
+  }
+}

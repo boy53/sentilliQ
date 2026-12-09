@@ -49,6 +49,15 @@ class RequestIDMiddleware:
                     for k, v in message.get("headers", [])
                     if k.lower() != self._header_name_lower
                 ]
+                security_headers = (
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"no-referrer"),
+                )
+                present = {name.lower() for name, _ in raw_headers}
+                raw_headers.extend(
+                    (key, value) for key, value in security_headers if key not in present
+                )
                 raw_headers.append((self._header_name_lower, request_id.encode("latin-1")))
                 message["headers"] = raw_headers
             await send(message)

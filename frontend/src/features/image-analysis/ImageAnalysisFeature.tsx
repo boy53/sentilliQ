@@ -1,10 +1,4 @@
-import {
-  ArrowRight,
-  Image as ImageIcon,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
+import { Image as ImageIcon, Trash2, Upload, X } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -13,18 +7,7 @@ import {
   type DragEvent,
   type FormEvent,
 } from "react";
-import { Link } from "react-router-dom";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  ErrorAlert,
-  ProgressBar,
-} from "../../components/ui";
+import { Button, ErrorAlert, ProgressBar } from "../../components/ui";
 import { useAnalysisSession } from "../../hooks";
 import { analyzeImage } from "../../services";
 import type { AnalysisResponse, ImageInputSubtype } from "../../types";
@@ -39,7 +22,11 @@ import {
   validateImageFile,
   type NormalizedApiError,
 } from "../../utils";
-import { AnalysisReportView } from "../results/AnalysisReportView";
+import {
+  AnalysisComposer,
+  AnalysisOptions,
+} from "../analysis/AnalysisComposer";
+import { InlineAnalysisReport } from "../analysis/InlineAnalysisReport";
 
 function resolveImageErrorTitle(err: NormalizedApiError): string {
   if (err.isTimeout) {
@@ -194,307 +181,265 @@ export function ImageAnalysisFeature() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Upload image</CardTitle>
-            <CardDescription>
-              JPEG, PNG, or WebP up to {formatBytes(MAX_IMAGE_SIZE_BYTES)}.
-            </CardDescription>
-          </div>
-        </CardHeader>
+      <AnalysisComposer onSubmit={(event) => void handleSubmit(event)}>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!submitting) {
+              setIsDragging(true);
+            }
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          className={cn(
+            "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors",
+            isDragging
+              ? "border-accent bg-elevated/80"
+              : "border-border-subtle bg-elevated/35",
+          )}
+        >
+          <Upload className="h-6 w-6 text-ink-muted" aria-hidden="true" />
+          <p className="mt-2 text-sm font-medium text-ink">
+            Drag and drop an image here, or choose a file
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            JPEG, PNG, or WebP · Max {formatBytes(MAX_IMAGE_SIZE_BYTES)}
+          </p>
+          <input
+            ref={fileInputRef}
+            type="file"
+            aria-label="Upload image file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleFileChange}
+            disabled={submitting}
+            className="sr-only"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            disabled={submitting}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Select image
+          </Button>
+        </div>
 
-        <CardContent>
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (!submitting) {
-                  setIsDragging(true);
+        {file && previewUrl && (
+          <div className="flex flex-col gap-4 rounded-lg border border-border-subtle bg-canvas/50 p-4 sm:flex-row sm:items-center">
+            <img
+              src={previewUrl}
+              alt={`Preview of ${file.name}`}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                  const nextDimensions = {
+                    width: img.naturalWidth,
+                    height: img.naturalHeight,
+                  };
+                  setDimensions(nextDimensions);
+                  const dimErr = validateImageFile(
+                    file,
+                    captionText,
+                    sourceContext,
+                    nextDimensions,
+                  );
+                  if (dimErr) {
+                    setValidationError(dimErr);
+                  }
                 }
               }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              className={cn(
-                "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition-colors",
-                isDragging
-                  ? "border-accent bg-elevated/80"
-                  : "border-border-subtle bg-elevated/35",
-              )}
-            >
-              <Upload className="h-6 w-6 text-ink-muted" aria-hidden="true" />
-              <p className="mt-2 text-sm font-medium text-ink">
-                Drag and drop an image here, or choose a file
+              className="h-32 w-full rounded-md border border-border-subtle bg-elevated object-contain sm:w-44"
+            />
+            <div className="min-w-0 flex-1 space-y-1 text-xs">
+              <p className="truncate text-sm font-medium text-ink">
+                {file.name}
               </p>
-              <p className="mt-1 text-xs text-ink-muted">
-                JPEG, PNG, or WebP · Max {formatBytes(MAX_IMAGE_SIZE_BYTES)}
+              <p className="font-mono tabular-nums text-ink-muted">
+                {file.type} · {formatBytes(file.size)}
+                {dimensions
+                  ? ` · ${dimensions.width} × ${dimensions.height} px`
+                  : ""}
               </p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                aria-label="Upload image file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleFileChange}
-                disabled={submitting}
-                className="sr-only"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-4"
-                disabled={submitting}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Select image
-              </Button>
-            </div>
-
-            {file && previewUrl && (
-              <div className="flex flex-col gap-4 rounded-lg border border-border-subtle bg-canvas/50 p-4 sm:flex-row sm:items-center">
-                <img
-                  src={previewUrl}
-                  alt={`Preview of ${file.name}`}
-                  onLoad={(e) => {
-                    const img = e.currentTarget;
-                    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-                      const nextDimensions = {
-                        width: img.naturalWidth,
-                        height: img.naturalHeight,
-                      };
-                      setDimensions(nextDimensions);
-                      const dimErr = validateImageFile(
-                        file,
-                        captionText,
-                        sourceContext,
-                        nextDimensions,
-                      );
-                      if (dimErr) {
-                        setValidationError(dimErr);
-                      }
-                    }
-                  }}
-                  className="h-32 w-full rounded-md border border-border-subtle bg-elevated object-contain sm:w-44"
-                />
-                <div className="min-w-0 flex-1 space-y-1 text-xs">
-                  <p className="truncate text-sm font-medium text-ink">
-                    {file.name}
-                  </p>
-                  <p className="font-mono tabular-nums text-ink-muted">
-                    {file.type} · {formatBytes(file.size)}
-                    {dimensions
-                      ? ` · ${dimensions.width} × ${dimensions.height} px`
-                      : ""}
-                  </p>
-                  <div className="pt-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleRemove}
-                      disabled={submitting}
-                      leftIcon={
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      }
-                    >
-                      Remove file
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="image-subtype"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  Content type
-                </label>
-                <select
-                  id="image-subtype"
-                  value={inputType}
-                  onChange={(e) =>
-                    setInputType(e.target.value as ImageInputSubtype)
-                  }
-                  disabled={submitting}
-                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
-                >
-                  <option value="image">Photograph / image</option>
-                  <option value="meme">Meme</option>
-                  <option value="screenshot">Screenshot</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="image-caption-text"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  Accompanying text (optional)
-                </label>
-                <input
-                  id="image-caption-text"
-                  type="text"
-                  maxLength={MAX_TEXT_CHARS}
-                  value={captionText}
-                  onChange={(e) => {
-                    const nextCaption = e.target.value;
-                    setCaptionText(nextCaption);
-                    if (validationError) {
-                      setValidationError(
-                        file
-                          ? validateImageFile(
-                              file,
-                              nextCaption,
-                              sourceContext,
-                              dimensions,
-                            )
-                          : null,
-                      );
-                    }
-                  }}
-                  disabled={submitting}
-                  placeholder="Post caption or claim"
-                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="image-source-context"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  Source context (optional)
-                </label>
-                <input
-                  id="image-source-context"
-                  type="text"
-                  maxLength={MAX_SOURCE_CONTEXT_CHARS}
-                  value={sourceContext}
-                  onChange={(e) => {
-                    const nextContext = e.target.value;
-                    setSourceContext(nextContext);
-                    if (validationError) {
-                      setValidationError(
-                        file
-                          ? validateImageFile(
-                              file,
-                              captionText,
-                              nextContext,
-                              dimensions,
-                            )
-                          : null,
-                      );
-                    }
-                  }}
-                  disabled={submitting}
-                  placeholder="Where the image appeared"
-                  className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
-              <input
-                type="checkbox"
-                checked={skipCache}
-                onChange={(e) => setSkipCache(e.target.checked)}
-                disabled={submitting}
-                className="h-4 w-4 rounded border-border-subtle accent-accent"
-              />
-              Re-run even if analyzed before
-            </label>
-
-            {validationError && (
-              <ErrorAlert title="Invalid image" message={validationError} />
-            )}
-
-            {apiError && (
-              <ErrorAlert
-                title={resolveImageErrorTitle(apiError)}
-                error={apiError}
-                onRetry={
-                  apiError.retryable
-                    ? () =>
-                        void handleSubmit({
-                          preventDefault: () => {},
-                        } as FormEvent)
-                    : undefined
-                }
-              />
-            )}
-
-            {submitting && (
-              <ProgressBar
-                value={uploadProgress}
-                label={
-                  uploadProgress < 100 ? "Uploading image" : "Analyzing image"
-                }
-                detail={
-                  uploadProgress < 100 ? `${uploadProgress}%` : "Processing"
-                }
-                indeterminate={uploadProgress >= 100}
-              />
-            )}
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Button
-                type="submit"
-                variant="primary"
-                isLoading={submitting}
-                disabled={!file || Boolean(validationError)}
-                leftIcon={<ImageIcon className="h-4 w-4" aria-hidden="true" />}
-              >
-                Analyze image
-              </Button>
-              {submitting && (
+              <div className="pt-2">
                 <Button
                   type="button"
-                  variant="outline"
-                  onClick={() => {
-                    abortRef.current?.abort();
-                    setSubmitting(false);
-                  }}
-                  leftIcon={<X className="h-4 w-4" aria-hidden="true" />}
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRemove}
+                  disabled={submitting}
+                  leftIcon={
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  }
                 >
-                  Cancel
+                  Remove file
                 </Button>
-              )}
+              </div>
             </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {!submitting && result && (
-        <section aria-labelledby="image-results-heading" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3
-                id="image-results-heading"
-                className="text-sm font-semibold text-ink"
-              >
-                Analysis results
-              </h3>
-              {result.status === "partial" && (
-                <Badge variant="warning">Partial</Badge>
-              )}
-              {result.status === "partial" && (
-                <span className="text-xs text-ink-muted">Partial result</span>
-              )}
-            </div>
-            <Link
-              to={`/results/${encodeURIComponent(result.analysis_id)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover hover:underline"
-            >
-              Open full results report
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
           </div>
-          <AnalysisReportView response={result} />
-        </section>
-      )}
+        )}
+
+        <AnalysisOptions>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="image-subtype"
+                className="block text-xs font-medium text-ink-secondary"
+              >
+                Content type
+              </label>
+              <select
+                id="image-subtype"
+                value={inputType}
+                onChange={(e) =>
+                  setInputType(e.target.value as ImageInputSubtype)
+                }
+                disabled={submitting}
+                className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-2.5 text-sm text-ink focus:border-accent focus:outline-none"
+              >
+                <option value="image">Photograph / image</option>
+                <option value="meme">Meme</option>
+                <option value="screenshot">Screenshot</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="image-caption-text"
+                className="block text-xs font-medium text-ink-secondary"
+              >
+                Accompanying text (optional)
+              </label>
+              <input
+                id="image-caption-text"
+                type="text"
+                maxLength={MAX_TEXT_CHARS}
+                value={captionText}
+                onChange={(e) => {
+                  const nextCaption = e.target.value;
+                  setCaptionText(nextCaption);
+                  if (validationError) {
+                    setValidationError(
+                      file
+                        ? validateImageFile(
+                            file,
+                            nextCaption,
+                            sourceContext,
+                            dimensions,
+                          )
+                        : null,
+                    );
+                  }
+                }}
+                disabled={submitting}
+                placeholder="Post caption or claim"
+                className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="image-source-context"
+                className="block text-xs font-medium text-ink-secondary"
+              >
+                Source context (optional)
+              </label>
+              <input
+                id="image-source-context"
+                type="text"
+                maxLength={MAX_SOURCE_CONTEXT_CHARS}
+                value={sourceContext}
+                onChange={(e) => {
+                  const nextContext = e.target.value;
+                  setSourceContext(nextContext);
+                  if (validationError) {
+                    setValidationError(
+                      file
+                        ? validateImageFile(
+                            file,
+                            captionText,
+                            nextContext,
+                            dimensions,
+                          )
+                        : null,
+                    );
+                  }
+                }}
+                disabled={submitting}
+                placeholder="Where the image appeared"
+                className="h-9 w-full rounded-md border border-border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+            <input
+              type="checkbox"
+              checked={skipCache}
+              onChange={(e) => setSkipCache(e.target.checked)}
+              disabled={submitting}
+              className="h-4 w-4 rounded border-border-subtle accent-accent"
+            />
+            Re-run even if analyzed before
+          </label>
+        </AnalysisOptions>
+
+        {validationError && (
+          <ErrorAlert title="Invalid image" message={validationError} />
+        )}
+
+        {apiError && (
+          <ErrorAlert
+            title={resolveImageErrorTitle(apiError)}
+            error={apiError}
+            onRetry={
+              apiError.retryable
+                ? () =>
+                    void handleSubmit({
+                      preventDefault: () => {},
+                    } as FormEvent)
+                : undefined
+            }
+          />
+        )}
+
+        {submitting && (
+          <ProgressBar
+            value={uploadProgress}
+            label={uploadProgress < 100 ? "Uploading image" : "Analyzing image"}
+            detail={uploadProgress < 100 ? `${uploadProgress}%` : "Processing"}
+            indeterminate={uploadProgress >= 100}
+          />
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border-subtle pt-4">
+          {submitting && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                abortRef.current?.abort();
+                setSubmitting(false);
+              }}
+              leftIcon={<X className="h-4 w-4" aria-hidden="true" />}
+            >
+              Cancel
+            </Button>
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            isLoading={submitting}
+            disabled={!file || Boolean(validationError)}
+            leftIcon={<ImageIcon className="h-4 w-4" aria-hidden="true" />}
+          >
+            Analyze image
+          </Button>
+        </div>
+      </AnalysisComposer>
+
+      {!submitting && result && <InlineAnalysisReport response={result} />}
     </div>
   );
 }

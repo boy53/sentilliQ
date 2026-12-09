@@ -1,14 +1,18 @@
 import { formatBytes } from "./formatters";
 
-export const MIN_TEXT_CHARS = 50;
+const MIN_TEXT_CHARS = 50;
 export const MAX_TEXT_CHARS = 10_000;
-export const MIN_NLP_ALPHA_TOKENS = 15;
+const MIN_NLP_ALPHA_TOKENS = 15;
+export const MIN_CLAIM_CHARS = 10;
+export const MIN_CLAIM_WORDS = 3;
+export const MAX_CLAIM_CHARS = 5_000;
+export const MAX_CLAIM_CONTEXT_CHARS = 300;
 export const MAX_URL_CHARS = 2048;
 export const MAX_SOURCE_CONTEXT_CHARS = 500;
 
 export const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024;
-export const MAX_VIDEO_DURATION_SECONDS = 60;
+export const MAX_VIDEO_DURATION_SECONDS = 300;
 export const MIN_IMAGE_DIMENSION_PX = 16;
 export const MAX_IMAGE_DIMENSION_PX = 8192;
 export const MAX_IMAGE_PIXELS = 25_000_000;
@@ -47,6 +51,13 @@ export function validateSourceContext(sourceContext?: string): string | null {
   return null;
 }
 
+export function needsClaimVerification(
+  charCount: number,
+  wordCount: number,
+): boolean {
+  return charCount < MIN_TEXT_CHARS || wordCount < MIN_NLP_ALPHA_TOKENS;
+}
+
 export function validateTextSubmission(
   text: string,
   sourceContext?: string,
@@ -58,16 +69,21 @@ export function validateTextSubmission(
   const withoutUrls = trimmed.replace(URL_IN_TEXT_REGEX, " ").trim();
   const alphaTokens = countAlphabeticTokens(trimmed);
   if (!withoutUrls && alphaTokens === 0) {
-    return "Link-only input is not accepted here. Paste at least 15 words of article or claim text, or use URL analysis.";
+    return "Link-only input is not accepted here. Paste the claim or use URL analysis.";
   }
-  if (trimmed.length < MIN_TEXT_CHARS) {
-    return `Enter at least ${MIN_TEXT_CHARS} non-whitespace characters and ${MIN_NLP_ALPHA_TOKENS} alphabetic words (${trimmed.length} chars, ${alphaTokens} words entered).`;
+  if (trimmed.length < MIN_CLAIM_CHARS || alphaTokens < MIN_CLAIM_WORDS) {
+    return `Enter at least ${MIN_CLAIM_CHARS} characters and ${MIN_CLAIM_WORDS} alphabetic words (${trimmed.length} chars, ${alphaTokens} words entered).`;
   }
-  if (alphaTokens < MIN_NLP_ALPHA_TOKENS) {
-    return `Enter at least ${MIN_NLP_ALPHA_TOKENS} alphabetic words (${alphaTokens} entered).`;
+  const shortClaim = needsClaimVerification(trimmed.length, alphaTokens);
+  const maxLength = shortClaim ? MAX_CLAIM_CHARS : MAX_TEXT_CHARS;
+  if (trimmed.length > maxLength) {
+    return `Text exceeds the ${maxLength.toLocaleString()} character limit.`;
   }
-  if (trimmed.length > MAX_TEXT_CHARS) {
-    return `Text exceeds the ${MAX_TEXT_CHARS.toLocaleString()} character limit.`;
+  if (
+    shortClaim &&
+    (sourceContext?.trim().length ?? 0) > MAX_CLAIM_CONTEXT_CHARS
+  ) {
+    return `Source context must be ${MAX_CLAIM_CONTEXT_CHARS} characters or fewer for short claims.`;
   }
   return validateSourceContext(sourceContext);
 }

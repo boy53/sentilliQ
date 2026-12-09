@@ -77,6 +77,19 @@ _REGIONAL_COUNTRY_CUES: dict[str, tuple[str | None, str | None]] = {
     "kyiv": ("UA", None),
     "london": ("GB", None),
     "ontario": ("CA", None),
+    "karachi": ("PK", None),
+    "lahore": ("PK", None),
+    "islamabad": ("PK", None),
+    "rawalpindi": ("PK", None),
+    "peshawar": ("PK", None),
+    "quetta": ("PK", None),
+    "gwadar": ("PK", None),
+    "kurram": ("PK", None),
+    "multan": ("PK", None),
+    "faisalabad": ("PK", None),
+    "balochistan": ("PK", None),
+    "sindh": ("PK", None),
+    "khyber pakhtunkhwa": ("PK", None),
 }
 
 _REGIONAL_CUE_PATTERNS: tuple[tuple[re.Pattern[str], str | None, str | None], ...] = tuple(

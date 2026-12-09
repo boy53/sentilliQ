@@ -20,12 +20,14 @@ export {
   deleteAnalysis,
   getAnalysis,
   listAnalyses,
+  verifyFact,
 } from "./analysisService";
 export type {
   AnalyzeImageParams,
   AnalyzeTextPayload,
   AnalyzeUrlPayload,
   AnalyzeVideoParams,
+  VerifyFactPayload,
 } from "./analysisService";
 export { isRequestCanceled, normalizeApiError } from "../utils/errors";
 export type { NormalizedApiError } from "../utils/errors";

@@ -17,6 +17,7 @@ def register_vision_artifact(
     model_dir: Path,
     registry_path: Path,
     allow_unevaluated: bool = False,
+    commercial_use_approved: bool = False,
 ) -> RegistryEntry:
     """Validate a Vision model directory and write its SHA-256 entry to registry.yaml."""
     resolved_dir = Path(model_dir).resolve()
@@ -42,6 +43,7 @@ def register_vision_artifact(
             is_baseline=True,
             calibrated=False,
             license="MIT (OpenCV Zoo YuNet)",
+            commercial_use_approved=commercial_use_approved,
         )
         register_model(resolved_registry, role, entry)
         return entry
@@ -68,6 +70,7 @@ def register_vision_artifact(
         is_baseline=card.is_baseline,
         calibrated=card.calibrated,
         license=card.license,
+        commercial_use_approved=commercial_use_approved,
     )
     register_model(resolved_registry, role, entry)
     return entry
@@ -89,6 +92,7 @@ def main() -> None:
         help="Path to registry.yaml.",
     )
     parser.add_argument("--allow-unevaluated", action="store_true")
+    parser.add_argument("--commercial-use-approved", action="store_true")
     args = parser.parse_args()
 
     entry = register_vision_artifact(
@@ -96,6 +100,7 @@ def main() -> None:
         model_dir=args.model_dir,
         registry_path=args.registry,
         allow_unevaluated=args.allow_unevaluated,
+        commercial_use_approved=args.commercial_use_approved,
     )
     print(f"Registered role '{args.role}' -> {entry.model_id} ({entry.path})")
 

@@ -4,9 +4,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from ai.base.fetch import stage_local_ntfs_model_dir
 from ai.base.registry import ModelRegistry, RegistryEntry, sha256_file
+from ai.base.transformers_runtime import transformers_import_lock
 from ai.nlp.config import NLPConfig
-from ai.nlp.models.errors import ModelCardError, ModelIntegrityError, NLPModelUnavailableError
+from ai.nlp.models.errors import (
+    ModelCardError,
+    ModelIntegrityError,
+    NLPModelUnavailableError,
+)
 from ai.nlp.models.model_card import NLPModelCard
 from ai.nlp.preprocessing.tokenization import count_model_tokens, tokenize_batch
 from shared.contracts.common import ModelMetadata
@@ -129,20 +135,23 @@ def load_sequence_classifier(
     target_sha = expected_sha256 or (
         registry_entry.weights_sha256 if registry_entry is not None else None
     )
-    if target_sha is not None:
-        if weights_file is None or computed_sha != target_sha:
-            raise ModelIntegrityError(
-                f"SHA-256 verification failed for model directory '{resolved_dir}'."
-            )
+    if target_sha is not None and (weights_file is None or computed_sha != target_sha):
+        raise ModelIntegrityError(
+            f"SHA-256 verification failed for model directory '{resolved_dir}'."
+        )
+
+    load_dir = stage_local_ntfs_model_dir(resolved_dir, computed_sha)
 
     import torch
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    with transformers_import_lock:
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
     resolved_device = _resolve_device(device, torch)
     try:
-        tokenizer = AutoTokenizer.from_pretrained(str(resolved_dir), local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(str(load_dir), local_files_only=True)
         model = AutoModelForSequenceClassification.from_pretrained(
-            str(resolved_dir),
+            str(load_dir),
             local_files_only=True,
         )
     except Exception as exc:

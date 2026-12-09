@@ -1,5 +1,19 @@
 # sentilliQ — Production Readiness Report
 
+## Release assessment for 7 December 2026
+
+**Commercial release blocked.** The current FastAPI and React workspace supports local,
+request-driven investigation. The release still requires ownership and access controls for
+stored reports and media, approved model and data rights, receiver-side outbound network
+controls, a durable event pipeline, representative model evaluation, and verified staging,
+restore and rollback. The [repository audit](PROJECT_AUDIT.md) records current findings and
+links to observed tests. The [implementation plan](IMPLEMENTATION_PLAN.md) defines proposed pilot gates.
+
+## Historical verification from 30 November 2026
+
+The results below describe the earlier deployment candidate and its model. Use the current
+assessment above for release decisions on the working tree.
+
 Verified date: `2026-11-30`  
 Target branch: `main` (starting from baseline `1e4845a`)  
 Active NLP registry target: `deberta-v3-small-liar-binary` (`weights_sha256: ecc218bb46dc12cda938d4a5668dee8bf6ebbc8358619dd27fe3fc4d7f30e551`)

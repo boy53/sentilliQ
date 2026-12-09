@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import ipaddress
 import re
-import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from html import unescape
@@ -20,6 +18,7 @@ from app.core.exceptions import (
     UnsupportedMediaTypeError,
 )
 from app.services.media_staging import verify_and_inspect_image_bytes
+from app.services.outbound_http import PublicHTTPTransport, clean_external_text, public_addresses
 from app.utils.uploads import reject_null_bytes, sanitize_upload_filename
 from shared.constants import ALLOWED_IMAGE_MIME_TYPES, MAX_TEXT_CHARS, MIN_TEXT_CHARS
 from shared.contracts.enums import ErrorCode
@@ -47,6 +46,31 @@ _IGNORED_IMAGE_HINTS = (
     "avatar",
 )
 _USER_AGENT = "sentilliQ-URLAnalyzer/1.0 (+https://github.com/boy53/sentilliQ)"
+_ARTICLE_CONTAINERS = {
+    "aljazeera.com": {"wysiwyg", "article__body"},
+    "arabnews.com": {"field-items", "article-body"},
+    "breitbart.com": {"entry-content"},
+    "dawn.com": {"story__content"},
+    "foxnews.com": {"article-body"},
+    "middleeasteye.net": {"article-body", "field--name-body"},
+    "theguardian.com": {"article-body-commercial-selector", "content__article-body"},
+    "time.com": {"article-body", "article-content"},
+}
+_BOILERPLATE_CLASSES = frozenset(
+    {
+        "raw-html-embed-wrapper",
+        "related-articles",
+        "related-content",
+        "newsletter-signup",
+        "ad-container",
+        "article-share",
+    }
+)
+_BOILERPLATE_LINE = re.compile(
+    r"^(?:published in dawn,|read (?:more|also)\s*:|sign up for (?:our|the)\b|"
+    r"subscribe to (?:our|the)\b|follow us on\b|advertisement$)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,17 +98,9 @@ class FetchedUrlContent:
     extracted_text_chars: int
     images_found: int
     downloaded_images: list[ExtractedArticleImage]
-
-
-def _is_forbidden_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return (
-        ip_obj.is_private
-        or ip_obj.is_loopback
-        or ip_obj.is_link_local
-        or ip_obj.is_multicast
-        or ip_obj.is_reserved
-        or ip_obj.is_unspecified
-    )
+    article_body: str | None = None
+    published_at: str | None = None
+    author: str | None = None
 
 
 def validate_and_normalize_url(
@@ -108,14 +124,22 @@ def validate_and_normalize_url(
             status_code=422,
             message=f"URL exceeds maximum length of {_MAX_URL_LENGTH} characters.",
         )
-    if any(ch.isspace() for ch in cleaned):
+    if any(ch.isspace() or ord(ch) < 32 or ch == chr(92) for ch in cleaned):
         raise AppError(
             error_code=ErrorCode.VALIDATION_ERROR,
             status_code=422,
             message="URL must not contain whitespace.",
         )
 
-    parsed = urlsplit(cleaned)
+    try:
+        parsed = urlsplit(cleaned)
+        port = parsed.port
+    except ValueError as exc:
+        raise AppError(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="URL must include a valid hostname and port.",
+        ) from exc
     scheme = parsed.scheme.lower()
     if scheme not in _ALLOWED_URL_SCHEMES:
         raise AppError(
@@ -139,53 +163,27 @@ def validate_and_normalize_url(
         )
 
     if not allow_private_targets:
-        if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".local"):
+        default_port = 443 if scheme == "https" else 80
+        if port not in (None, default_port):
+            raise AppError(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Only default HTTP and HTTPS destination ports are permitted.",
+            )
+        try:
+            public_addresses(hostname, default_port, resolver)
+        except ValueError as exc:
             raise AppError(
                 error_code=ErrorCode.VALIDATION_ERROR,
                 status_code=422,
                 message="Private, loopback, or local network URLs are not permitted.",
-            )
-        try:
-            literal_ip = ipaddress.ip_address(hostname)
-        except ValueError:
-            lookup = resolver or socket.getaddrinfo
-            try:
-                addr_info = lookup(hostname, parsed.port or (443 if scheme == "https" else 80))
-            except OSError as exc:
-                raise AppError(
-                    error_code=ErrorCode.VALIDATION_ERROR,
-                    status_code=422,
-                    message=f"Could not resolve hostname '{hostname}'.",
-                ) from exc
-            resolved_ips = {
-                str(entry[4][0]).split("%", 1)[0]
-                for entry in addr_info
-                if len(entry) >= 5 and isinstance(entry[4], tuple) and entry[4]
-            }
-            if not resolved_ips:
-                raise AppError(
-                    error_code=ErrorCode.VALIDATION_ERROR,
-                    status_code=422,
-                    message=f"Could not resolve hostname '{hostname}'.",
-                ) from None
-            for ip_text in resolved_ips:
-                try:
-                    ip_obj = ipaddress.ip_address(ip_text)
-                except ValueError:
-                    continue
-                if _is_forbidden_ip(ip_obj):
-                    raise AppError(
-                        error_code=ErrorCode.VALIDATION_ERROR,
-                        status_code=422,
-                        message="Private, loopback, or local network URLs are not permitted.",
-                    ) from None
-        else:
-            if _is_forbidden_ip(literal_ip):
-                raise AppError(
-                    error_code=ErrorCode.VALIDATION_ERROR,
-                    status_code=422,
-                    message="Private, loopback, or local network URLs are not permitted.",
-                )
+            ) from exc
+        except OSError as exc:
+            raise AppError(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Could not resolve the target hostname.",
+            ) from exc
 
     return parsed._replace(fragment="").geturl()
 
@@ -209,31 +207,48 @@ class _ArticleHtmlParser(HTMLParser):
         self._in_title = False
         self._article_depth = 0
         self._capture_depth = 0
+        host = (urlsplit(base_url).hostname or "").removeprefix("www.")
+        self._publisher_classes = _ARTICLE_CONTAINERS.get(host, set())
+        self._scopes: list[tuple[str, bool, bool, bool]] = []
 
         self.title_parts: list[str] = []
         self.og_title: str | None = None
+        self.og_type: str | None = None
+        self.published_at: str | None = None
+        self.author: str | None = None
         self.meta_images: list[str] = []
         self.article_images: list[str] = []
         self.body_images: list[str] = []
 
         self._current_block: list[str] = []
         self.article_blocks: list[str] = []
+        self.semantic_article_blocks: list[str] = []
+        self.publisher_blocks: list[str] = []
         self.body_blocks: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower = tag.lower()
         attr_map = {k.lower(): (v or "").strip() for k, v in attrs if k}
+        classes = set(attr_map.get("class", "").lower().split())
 
         if lower == "title" and self._skip_depth == 0:
             self._in_title = True
         elif lower == "meta":
-            key = (attr_map.get("property") or attr_map.get("name") or "").lower()
+            key = (
+                attr_map.get("property") or attr_map.get("name") or attr_map.get("itemprop", "")
+            ).lower()
             content = attr_map.get("content", "")
             if content:
                 if key in {"og:title", "twitter:title"} and not self.og_title:
                     self.og_title = content
                 elif key in {"og:image", "og:image:url", "og:image:secure_url", "twitter:image"}:
                     self.meta_images.append(urljoin(self._base_url, content))
+                elif key == "og:type":
+                    self.og_type = content.lower()
+                elif key in {"article:published_time", "datepublished"} and not self.published_at:
+                    self.published_at = content
+                elif key == "author" and not self.author:
+                    self.author = content
         elif lower == "img" and self._skip_depth == 0:
             src = (
                 attr_map.get("src")
@@ -244,7 +259,9 @@ class _ArticleHtmlParser(HTMLParser):
             width = _parse_positive_int_attr(attr_map.get("width"))
             height = _parse_positive_int_attr(attr_map.get("height"))
             too_small = (width is not None and width < 64) or (height is not None and height < 64)
-            if src and not too_small and not src.lower().startswith("data:"):
+            if src.lower().startswith("data:"):
+                src = attr_map.get("data-src") or attr_map.get("data-lazy-src") or ""
+            if src and not too_small:
                 resolved = urljoin(self._base_url, src)
                 if self._article_depth > 0:
                     self.article_images.append(resolved)
@@ -254,15 +271,24 @@ class _ArticleHtmlParser(HTMLParser):
         if lower in _VOID_HTML_TAGS:
             return
 
-        if lower in _SKIP_TEXT_TAGS:
+        publisher = bool(classes & self._publisher_classes) or (
+            attr_map.get("itemprop", "").lower() == "articlebody"
+        )
+        skipped = lower in _SKIP_TEXT_TAGS or bool(classes & _BOILERPLATE_CLASSES)
+        article_scope = lower in {"article", "main"} and not (skipped or self._skip_depth)
+        self._scopes.append((lower, publisher, skipped, article_scope))
+        if skipped:
             self._skip_depth += 1
             return
 
         if self._skip_depth > 0:
             return
 
-        if lower in {"article", "main"}:
+        if article_scope:
             self._article_depth += 1
+        if lower == "time" and self._article_depth and not self.published_at:
+            if attr_map.get("itemprop", "").lower() == "datepublished":
+                self.published_at = attr_map.get("datetime")
         if lower in _BLOCK_TEXT_TAGS:
             if self._capture_depth == 0:
                 self._current_block = []
@@ -272,22 +298,27 @@ class _ArticleHtmlParser(HTMLParser):
         lower = tag.lower()
         if lower == "title":
             self._in_title = False
-        if lower in _SKIP_TEXT_TAGS:
-            self._skip_depth = max(0, self._skip_depth - 1)
-            return
-        if self._skip_depth > 0:
-            return
-        if lower in _BLOCK_TEXT_TAGS and self._capture_depth > 0:
+        if not self._skip_depth and lower in _BLOCK_TEXT_TAGS and self._capture_depth > 0:
             self._capture_depth -= 1
             if self._capture_depth == 0:
                 text = _normalize_whitespace("".join(self._current_block))
-                if len(text) >= 20:
+                if len(text) >= 20 and not _BOILERPLATE_LINE.match(text):
                     if self._article_depth > 0:
                         self.article_blocks.append(text)
+                    if any(tag == "article" and scope for tag, _, _, scope in self._scopes):
+                        self.semantic_article_blocks.append(text)
+                    if any(publisher for _, publisher, _, _ in self._scopes):
+                        self.publisher_blocks.append(text)
                     self.body_blocks.append(text)
                 self._current_block = []
-        if lower in {"article", "main"}:
-            self._article_depth = max(0, self._article_depth - 1)
+        if lower not in _VOID_HTML_TAGS:
+            for index in range(len(self._scopes) - 1, -1, -1):
+                if self._scopes[index][0] == lower:
+                    closed = self._scopes[index:]
+                    self._skip_depth -= sum(skipped for _, _, skipped, _ in closed)
+                    self._article_depth -= sum(scope for _, _, _, scope in closed)
+                    del self._scopes[index:]
+                    break
 
     def handle_data(self, data: str) -> None:
         if not data:
@@ -296,11 +327,17 @@ class _ArticleHtmlParser(HTMLParser):
             self.title_parts.append(data)
         if self._skip_depth == 0 and self._capture_depth > 0:
             self._current_block.append(data)
-            self._current_block.append(" ")
+
+
+def _join_article_blocks(blocks: list[str]) -> str:
+    unique: dict[str, str] = {}
+    for line in blocks:
+        unique.setdefault(line.casefold(), line)
+    return "\n\n".join(unique.values())
 
 
 def _normalize_whitespace(value: str) -> str:
-    return re.sub(r"\s+", " ", unescape(value)).strip()
+    return re.sub(r"\s+", " ", unescape(value).replace("\u00ad", "")).strip()
 
 
 def _dedupe_candidate_images(urls: list[str]) -> list[str]:
@@ -352,12 +389,35 @@ def _stream_get_with_redirects(
     allow_private_targets: bool,
     allowed_mimes: frozenset[str] | None = None,
     resolver: Callable[..., list[tuple[object, ...]]] | None = None,
+    url_allowed: Callable[[str], bool] | None = None,
 ) -> tuple[str, str, bytes]:
     current_url = url
     for _ in range(_MAX_REDIRECTS + 1):
-        with client.stream("GET", current_url, headers={"User-Agent": _USER_AGENT}) as resp:
+        if url_allowed is not None and not url_allowed(current_url):
+            raise AppError(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Target URL is outside the configured publisher.",
+            )
+        with client.stream(
+            "GET", current_url, headers={"User-Agent": _USER_AGENT}, follow_redirects=False
+        ) as resp:
             if resp.is_redirect and "location" in resp.headers:
                 next_raw = urljoin(current_url, resp.headers["location"])
+                if current_url.lower().startswith("https://") and next_raw.lower().startswith(
+                    "http://"
+                ):
+                    raise AppError(
+                        error_code=ErrorCode.VALIDATION_ERROR,
+                        status_code=422,
+                        message="HTTPS targets cannot redirect to HTTP.",
+                    )
+                if url_allowed is not None and not url_allowed(next_raw):
+                    raise AppError(
+                        error_code=ErrorCode.VALIDATION_ERROR,
+                        status_code=422,
+                        message="Target URL redirected outside the configured publisher.",
+                    )
                 current_url = validate_and_normalize_url(
                     next_raw,
                     allow_private_targets=allow_private_targets,
@@ -445,10 +505,21 @@ class UrlFetcherService:
         return httpx.Client(
             timeout=httpx.Timeout(self._timeout),
             follow_redirects=False,
-            trust_env=True,
+            trust_env=False,
+            transport=(
+                None
+                if self._allow_private_targets
+                else PublicHTTPTransport(
+                    timeout_seconds=self._timeout,
+                    max_body_bytes=max(self._max_page_bytes, self._max_image_bytes),
+                    resolver=self._resolver,
+                )
+            ),
         )
 
-    def fetch(self, raw_url: str) -> FetchedUrlContent:
+    def fetch(
+        self, raw_url: str, *, url_allowed: Callable[[str], bool] | None = None
+    ) -> FetchedUrlContent:
         """Fetch an HTML article URL, enforce size/MIME guards, and extract text & images."""
         normalized_url = validate_and_normalize_url(
             raw_url,
@@ -465,22 +536,30 @@ class UrlFetcherService:
                     allow_private_targets=self._allow_private_targets,
                     allowed_mimes=_ALLOWED_HTML_MIME_TYPES,
                     resolver=self._resolver,
+                    url_allowed=url_allowed,
                 )
                 content_type, _, encoding = ct_meta.partition(";")
-                html_text = body_bytes.decode(encoding or "utf-8", errors="replace")
+                html_text = clean_external_text(
+                    body_bytes.decode(encoding or "utf-8", errors="replace")
+                )
 
                 parser = _ArticleHtmlParser(base_url=final_url)
                 parser.feed(html_text)
                 parser.close()
 
-                raw_title = _normalize_whitespace("".join(parser.title_parts)) or (
-                    _normalize_whitespace(parser.og_title) if parser.og_title else ""
-                )
+                raw_title = _normalize_whitespace(parser.og_title or "".join(parser.title_parts))
                 page_title = raw_title[:500] or None
 
-                article_text = "\n\n".join(parser.article_blocks).strip()
+                article_text = _join_article_blocks(parser.publisher_blocks)
                 if len(article_text) < MIN_TEXT_CHARS:
-                    article_text = "\n\n".join(parser.body_blocks).strip()
+                    article_text = _join_article_blocks(parser.semantic_article_blocks)
+                article_body = article_text if len(article_text) >= MIN_TEXT_CHARS else None
+                if article_body is None:
+                    article_text = _join_article_blocks(parser.article_blocks)
+                    if len(article_text) < MIN_TEXT_CHARS:
+                        article_text = _join_article_blocks(parser.body_blocks)
+                    if parser.og_type == "article" and len(article_text) >= MIN_TEXT_CHARS:
+                        article_body = article_text
                 if page_title and page_title.lower() not in article_text.lower():
                     combined_text = f"{page_title}\n\n{article_text}".strip()
                 else:
@@ -518,6 +597,9 @@ class UrlFetcherService:
                     extracted_text_chars=extracted_chars,
                     images_found=len(candidate_urls),
                     downloaded_images=downloaded,
+                    article_body=article_body[:MAX_TEXT_CHARS] if article_body else None,
+                    published_at=parser.published_at,
+                    author=parser.author,
                 )
         except AppError:
             raise

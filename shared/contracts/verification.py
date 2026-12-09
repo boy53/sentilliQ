@@ -23,6 +23,7 @@ EvidenceVerdict = Literal[
 ]
 EvidenceSourceType = Literal["fact_check", "wikipedia", "news"]
 ClaimVerificationStatus = Literal["supported", "contested", "refuted", "unverified"]
+EventClusterStance = Literal["corroborating", "contradicting", "contested", "related"]
 
 
 class FactCheckMatch(ContractBaseModel):
@@ -92,7 +93,7 @@ class KnowledgeArticle(ContractBaseModel):
     """Encyclopedic reference summary retrieved without API keys (e.g., Wikipedia)."""
 
     title: str = Field(min_length=1, max_length=500)
-    extract: str = Field(min_length=1, max_length=2000)
+    extract: str = Field(min_length=1, max_length=4000)
     url: str = Field(min_length=1, max_length=2048)
     source_name: str = Field(default="Wikipedia", min_length=1, max_length=128)
     relevance_score: Score01 | None = None
@@ -108,7 +109,7 @@ class KnowledgeSourceResult(ContractBaseModel):
 
 
 class EvidencePassage(ContractBaseModel):
-    """Chunked, BM25-ranked evidence passage with claim link and stance."""
+    """Ranked evidence passage with claim link, stance, and optional event group."""
 
     id: str = Field(min_length=1, max_length=16)
     source_type: EvidenceSourceType
@@ -119,9 +120,25 @@ class EvidencePassage(ContractBaseModel):
     publisher: str | None = Field(default=None, max_length=255)
     published_at: str | None = Field(default=None, max_length=64)
     relevance_score: Score01
+    semantic_score: Score01 | None = None
     stance: NewsStanceHint = "related"
     matched_claim_index: NonNegativeInt | None = None
+    event_cluster: int | None = Field(default=None, ge=1)
     rating: str | None = Field(default=None, max_length=255)
+
+
+class EventClusterSummary(ContractBaseModel):
+    """HDBSCAN event/narrative cluster aggregating related evidence passages."""
+
+    cluster_id: int = Field(ge=1)
+    label: str = Field(min_length=1, max_length=300)
+    event_date: str | None = Field(default=None, max_length=64)
+    stance: EventClusterStance = "related"
+    passage_ids: list[str] = Field(default_factory=list, max_length=12)
+    source_count: NonNegativeInt = 0
+    publishers: list[str] = Field(default_factory=list, max_length=6)
+    coherence_score: Score01 | None = None
+    summary: str | None = Field(default=None, max_length=500)
 
 
 class ClaimVerificationItem(ContractBaseModel):
@@ -146,7 +163,10 @@ class EvidenceVerificationResult(ContractBaseModel):
     processing_ms: NonNegativeInt | None = None
     cache_hit: bool = False
     overall_verdict: EvidenceVerdict = "unverified"
-    evidence_confidence: Score01 | None = None
+    evidence_confidence: Score01 | None = Field(
+        default=None,
+        description="Legacy heuristic score retained for previously stored reports.",
+    )
     grounded_summary: str | None = Field(default=None, max_length=1500)
     fact_check: FactCheckSourceResult
     claimbuster: ClaimBusterSourceResult
@@ -154,6 +174,7 @@ class EvidenceVerificationResult(ContractBaseModel):
     knowledge_base: KnowledgeSourceResult | None = None
     claims: list[ClaimVerificationItem] = Field(default_factory=list, max_length=5)
     evidence_passages: list[EvidencePassage] = Field(default_factory=list, max_length=12)
+    event_clusters: list[EventClusterSummary] = Field(default_factory=list, max_length=8)
 
 
 class UrlExtractionSummary(ContractBaseModel):

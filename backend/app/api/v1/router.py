@@ -2,10 +2,12 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import analyses, health
+from app.api.v1 import accounts, analyses, health, intelligence
 from app.schemas.errors import ErrorResponse
 
 STANDARD_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
+    401: {"model": ErrorResponse, "description": "Authentication required"},
+    403: {"model": ErrorResponse, "description": "Additional permissions required"},
     404: {"model": ErrorResponse, "description": "Requested analysis record not found"},
     413: {"model": ErrorResponse, "description": "Payload exceeds maximum upload size"},
     415: {"model": ErrorResponse, "description": "Unsupported media type"},
@@ -17,4 +19,7 @@ STANDARD_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
 
 api_router = APIRouter(responses=STANDARD_ERROR_RESPONSES)
 api_router.include_router(health.router, tags=["health"])
+api_router.include_router(accounts.router, tags=["accounts"])
+api_router.include_router(intelligence.router, tags=["intelligence"])
 api_router.include_router(analyses.router, tags=["analyses"])
+api_router.include_router(analyses.verification_router, tags=["analyses"])

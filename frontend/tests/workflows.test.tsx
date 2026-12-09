@@ -279,16 +279,17 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/text"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/text"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
     );
 
-    const textarea = await screen.findByLabelText("Claim or article text");
+    const textarea = await screen.findByLabelText(
+      "Claim or article text",
+      undefined,
+      { timeout: 3_000 },
+    );
     const validText =
       "Officials in Geneva confirmed scheduled water pipeline maintenance across three central residential neighborhoods early today.";
     fireEvent.change(textarea, { target: { value: validText } });
@@ -311,7 +312,6 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
     fireEvent.click(screen.getByRole("button", { name: /Analyze text/i }));
     await waitFor(() => {
       expect(screen.getByText("Partial")).toBeInTheDocument();
-      expect(screen.getByText(/Partial result/i)).toBeInTheDocument();
       expect(
         screen.getByRole("link", { name: /Open full results report/i }),
       ).toBeInTheDocument();
@@ -403,10 +403,7 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/image"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/image"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -415,6 +412,7 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
     const fileInput = await screen.findByLabelText("Upload image file");
     const pngFile = new File(["png"], "tweet.png", { type: "image/png" });
     fireEvent.change(fileInput, { target: { files: [pngFile] } });
+    fireEvent.click(screen.getByText("Options"));
     fireEvent.change(screen.getByLabelText("Content type"), {
       target: { value: "screenshot" },
     });
@@ -467,7 +465,7 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
             schema_version: SCHEMA_VERSION,
             error: {
               code: "VIDEO_DURATION_EXCEEDED",
-              message: "Video duration 65.2s exceeds maximum of 60 seconds.",
+              message: "Video duration 325.2s exceeds maximum of 300 seconds.",
               retryable: false,
               details: null,
             },
@@ -551,10 +549,7 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/video"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/video"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -647,10 +642,7 @@ describe("End-to-end frontend workflows via Axios adapter", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={[`/results/${missingId}`]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={[`/results/${missingId}`]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,

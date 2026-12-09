@@ -101,9 +101,7 @@ describe("Application shell, navigation, and routing", () => {
   it("renders all navigation links and real Overview Dashboard counts", async () => {
     render(
       <AppProviders>
-        <MemoryRouter
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -114,10 +112,7 @@ describe("Application shell, navigation, and routing", () => {
     const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
     for (const name of [
       /^Overview$/i,
-      /^Text analysis$/i,
-      /^URL analysis$/i,
-      /^Image analysis$/i,
-      /^Video analysis$/i,
+      /^Analysis$/i,
       /^Results$/i,
       /^Geography$/i,
       /^History$/i,
@@ -145,6 +140,11 @@ describe("Application shell, navigation, and routing", () => {
   });
 
   it("navigates across History, Geography, and About pages", async () => {
+    await Promise.all([
+      import("../src/pages/HistoryPage"),
+      import("../src/pages/GeographicalDashboardPage"),
+      import("../src/pages/AboutProjectPage"),
+    ]);
     vi.spyOn(analysisService, "listAnalyses").mockResolvedValue({
       schema_version: SCHEMA_VERSION,
       items: [],
@@ -157,10 +157,7 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -178,7 +175,10 @@ describe("Application shell, navigation, and routing", () => {
 
     fireEvent.click(within(nav).getByRole("link", { name: /^Geography$/i }));
     expect(
-      await screen.findByRole("heading", { name: "Locations" }),
+      await screen.findByRole("heading", { name: "Geographical dashboard" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("No coordinates to display"),
     ).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole("link", { name: /^About$/i }));
@@ -190,9 +190,7 @@ describe("Application shell, navigation, and routing", () => {
   it("opens and closes the responsive mobile navigation drawer via Escape key", async () => {
     render(
       <AppProviders>
-        <MemoryRouter
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -226,10 +224,7 @@ describe("Application shell, navigation, and routing", () => {
   it("renders NotFoundPage on unknown routes", async () => {
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/unknown-route"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/unknown-route"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -260,10 +255,7 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -379,10 +371,7 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -424,10 +413,7 @@ describe("Application shell, navigation, and routing", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,

@@ -26,7 +26,11 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 Write-Host "Installing backend Python dependencies..."
-& $VenvPython -m pip install -e "$BackendDir[dev]"
+& $VenvPython -m pip install --upgrade pip
+if ($LASTEXITCODE -ne 0) {
+    throw "Packaging tool upgrade failed with exit code $LASTEXITCODE"
+}
+& $VenvPython -m pip install -e "${BackendDir}[dev,nlp]"
 if ($LASTEXITCODE -ne 0) {
     throw "Backend dependency installation failed with exit code $LASTEXITCODE"
 }
@@ -35,13 +39,11 @@ Write-Host "Installing frontend Node dependencies..."
 $FrontendWorkDir = Sync-FrontendToWorkDir -RepoRoot $RepoRoot
 Push-Location $FrontendWorkDir
 try {
-    & npm install --no-audit --no-fund
+    & npm.cmd ci --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) {
         throw "Frontend npm dependency installation failed with exit code $LASTEXITCODE"
     }
 } finally {
     Pop-Location
 }
-Sync-FrontendFromWorkDir -RepoRoot $RepoRoot
-
 Write-Host "Setup complete."

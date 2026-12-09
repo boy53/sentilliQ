@@ -1,0 +1,55 @@
+{
+  "model_id": "efficientnet-b0-manipulation-commercial",
+  "version": "1.0.0",
+  "task": "manipulation",
+  "architecture": "torchvision_efficientnet_b0",
+  "base_model": "torchvision/efficientnet_b0",
+  "device": "cpu",
+  "seed": 42,
+  "started_at": "2026-12-09T14:45:53.028398+00:00",
+  "finished_at": "2026-12-09T15:05:20.034686+00:00",
+  "torch_version": "2.15.0+cpu",
+  "torchvision_version": "0.29.2+cpu",
+  "split_sizes": {
+    "train": 2267,
+    "valid": 361,
+    "test": 240
+  },
+  "train_label_distribution": {
+    "manipulated": 1117,
+    "authentic": 1150
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 0.363595,
+      "valid_accuracy": 0.916898,
+      "valid_macro_f1": 0.916846
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.178743,
+      "valid_accuracy": 0.922438,
+      "valid_macro_f1": 0.922437
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.1366,
+      "valid_accuracy": 0.939058,
+      "valid_macro_f1": 0.939054
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.119927,
+      "valid_accuracy": 0.947368,
+      "valid_macro_f1": 0.947265
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.076037,
+      "valid_accuracy": 0.922438,
+      "valid_macro_f1": 0.922304
+    }
+  ],
+  "best_valid_macro_f1": 0.947265
+}

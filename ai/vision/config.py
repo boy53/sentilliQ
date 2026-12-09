@@ -44,7 +44,7 @@ class VisionConfig(ContractBaseModel):
     video_sample_fps: float = Field(default=float(VIDEO_SAMPLE_FPS), gt=0.0)
     max_video_keyframes: int = Field(default=MAX_VIDEO_KEYFRAMES, ge=1, le=MAX_VIDEO_KEYFRAMES)
     max_frame_edge: int = Field(default=1024, ge=64, le=4096)
-    max_total_grabs: int = Field(default=7200, ge=1)
+    max_total_grabs: int = Field(default=20_000, ge=1)
     ffprobe_timeout_seconds: int = Field(default=10, ge=1, le=60)
 
     ela_quality_factor: int = Field(default=90, ge=1, le=100)

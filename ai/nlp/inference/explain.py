@@ -1,9 +1,30 @@
 """Leave-one-sentence-out occlusion attribution for predictive credibility outputs."""
 
+from collections.abc import Sequence
+
 from ai.nlp.models.loader import SequenceClassifierProtocol
 from ai.nlp.models.model_card import NLPModelCard
-from ai.nlp.preprocessing.text import PreparedText, split_sentences
+from ai.nlp.preprocessing.text import PreparedText, SentenceSpan, split_sentences
 from shared.contracts.nlp import EvidenceSpan
+
+
+def prepare_sentence_occlusions(
+    prepared: PreparedText,
+    *,
+    max_sentences: int = 8,
+) -> list[tuple[SentenceSpan, str]]:
+    """Build leave-one-sentence-out inputs for batched credibility inference."""
+    sentences = split_sentences(prepared.text)
+    if len(sentences) < 2:
+        return []
+
+    occlusions: list[tuple[SentenceSpan, str]] = []
+    for sentence in sentences[:max_sentences]:
+        prefix = prepared.text[: sentence.start].rstrip()
+        suffix = prepared.text[sentence.end :].lstrip()
+        combined = f"{prefix} {suffix}".strip() if (prefix and suffix) else (prefix or suffix)
+        occlusions.append((sentence, combined))
+    return occlusions
 
 
 def sentence_occlusion_spans(
@@ -14,24 +35,23 @@ def sentence_occlusion_spans(
     *,
     max_sentences: int = 8,
     top_k: int = 5,
+    precomputed_probs: Sequence[Sequence[float]] | None = None,
 ) -> list[EvidenceSpan]:
     """Identify sentences whose removal lowers P(fake), returned as EvidenceSpan items."""
     if card.task != "credibility" or card.label_polarity is None:
         return []
 
-    sentences = split_sentences(prepared.text)
-    if len(sentences) < 2:
+    occlusions = prepare_sentence_occlusions(prepared, max_sentences=max_sentences)
+    if not occlusions:
         return []
 
-    candidate_sentences = sentences[:max_sentences]
-    occluded_texts: list[str] = []
-    for sent in candidate_sentences:
-        prefix = prepared.text[: sent.start].rstrip()
-        suffix = prepared.text[sent.end :].lstrip()
-        combined = f"{prefix} {suffix}".strip() if (prefix and suffix) else (prefix or suffix)
-        occluded_texts.append(combined)
-
-    batch_probs = classifier.predict_proba(occluded_texts)
+    batch_probs = (
+        precomputed_probs
+        if precomputed_probs is not None
+        else classifier.predict_proba([text for _, text in occlusions])
+    )
+    if len(batch_probs) != len(occlusions):
+        return []
     fake_indices = [
         idx for idx, label in enumerate(card.labels) if card.label_polarity[label] == "fake"
     ]
@@ -47,7 +67,7 @@ def sentence_occlusion_spans(
 
     spans: list[EvidenceSpan] = []
     for delta, idx in scored[:top_k]:
-        sent = candidate_sentences[idx]
+        sent = occlusions[idx][0]
         spans.append(
             EvidenceSpan(
                 text=sent.text[:2000],

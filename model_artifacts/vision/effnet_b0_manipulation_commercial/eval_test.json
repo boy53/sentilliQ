@@ -1,0 +1,122 @@
+{
+  "model_id": "efficientnet-b0-manipulation-commercial",
+  "version": "1.0.0",
+  "task": "manipulation",
+  "architecture": "torchvision_efficientnet_b0",
+  "split": "test",
+  "samples": 240,
+  "temperature": 1.45,
+  "calibrated": true,
+  "threshold": 0.5,
+  "evaluated_at": "2026-12-09T15:05:55.337464+00:00",
+  "raw_metrics": {
+    "total": 240,
+    "accuracy": 0.925,
+    "macro_f1": 0.924979,
+    "weighted_f1": 0.924979,
+    "per_class": {
+      "authentic": {
+        "precision": 0.939655,
+        "recall": 0.908333,
+        "f1": 0.923729,
+        "support": 120
+      },
+      "manipulated": {
+        "precision": 0.91129,
+        "recall": 0.941667,
+        "f1": 0.92623,
+        "support": 120
+      }
+    },
+    "confusion_matrix": [
+      [
+        109,
+        11
+      ],
+      [
+        7,
+        113
+      ]
+    ]
+  },
+  "roc_auc": 0.979861,
+  "ece": 0.0185,
+  "brier_score": 0.110516,
+  "nll": 0.183725,
+  "video_top_k_mean": {
+    "total": 240,
+    "accuracy": 0.925,
+    "macro_f1": 0.924979,
+    "weighted_f1": 0.924979,
+    "per_class": {
+      "authentic": {
+        "precision": 0.939655,
+        "recall": 0.908333,
+        "f1": 0.923729,
+        "support": 120
+      },
+      "manipulated": {
+        "precision": 0.91129,
+        "recall": 0.941667,
+        "f1": 0.92623,
+        "support": 120
+      }
+    },
+    "confusion_matrix": [
+      [
+        109,
+        11
+      ],
+      [
+        7,
+        113
+      ]
+    ],
+    "roc_auc": 0.979861,
+    "groups_evaluated": 240
+  },
+  "video_max_pool": {
+    "total": 240,
+    "accuracy": 0.925,
+    "macro_f1": 0.924979,
+    "weighted_f1": 0.924979,
+    "per_class": {
+      "authentic": {
+        "precision": 0.939655,
+        "recall": 0.908333,
+        "f1": 0.923729,
+        "support": 120
+      },
+      "manipulated": {
+        "precision": 0.91129,
+        "recall": 0.941667,
+        "f1": 0.92623,
+        "support": 120
+      }
+    },
+    "confusion_matrix": [
+      [
+        109,
+        11
+      ],
+      [
+        7,
+        113
+      ]
+    ],
+    "roc_auc": 0.979861,
+    "groups_evaluated": 240
+  },
+  "jpeg_robustness_slices": {
+    "qf_70": {
+      "accuracy": 0.925,
+      "macro_f1": 0.924979,
+      "roc_auc": 0.98
+    },
+    "qf_50": {
+      "accuracy": 0.908333,
+      "macro_f1": 0.907815,
+      "roc_auc": 0.975556
+    }
+  }
+}

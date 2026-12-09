@@ -17,7 +17,9 @@ from shared.contracts.enums import LocationEntityType, LocationProvenance, Model
 from shared.contracts.nlp import NamedEntity
 from shared.exceptions import ServiceUnavailableError
 
-_QUALIFIER_AFTER_COMMA_RE = re.compile(r"^\s*,\s*([A-Z][A-Za-z.\- ]{1,35})")
+_QUALIFIER_AFTER_COMMA_RE = re.compile(
+    r"^\s*,\s*([A-Z][A-Za-z.\-]*(?:\s+(?:of\s+)?[A-Z][A-Za-z.\-]*){0,2})"
+)
 
 
 class GeoModelUnavailableError(ServiceUnavailableError):

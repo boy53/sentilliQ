@@ -43,6 +43,15 @@ def test_offline_postgresql_migration_generates_expected_ddl() -> None:
     assert "ON DELETE CASCADE" in ddl
     assert "CREATE INDEX ix_analyses_sha256_input_type_status" in ddl
     assert "CREATE INDEX ix_extracted_locations_lat_lon" in ddl
+    assert (
+        "ALTER TABLE uploaded_file_metadata DROP CONSTRAINT "
+        "ck_uploaded_file_metadata_duration_seconds_bounds;" in ddl
+    )
+    assert (
+        "ALTER TABLE uploaded_file_metadata ADD CONSTRAINT "
+        "ck_uploaded_file_metadata_duration_seconds_bounds CHECK "
+        "(duration_seconds IS NULL OR (duration_seconds > 0.0 AND duration_seconds <= 300));"
+    ) in ddl
 
 
 def test_migration_upgrade_compare_metadata_and_downgrade_roundtrip(tmp_path: Path) -> None:

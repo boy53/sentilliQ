@@ -1,6 +1,11 @@
 # sentilliQ
 
-**sentilliQ** is an explainable multimodal AI and media-forensics platform for inspecting **English news text, standard images, memes, social-media screenshots, and short videos (<= 60 s / <= 50 MB)** for linguistic credibility risk, visual manipulation/deepfake cues, extracted text signals, and geospatial provenance.
+**Release status:** Local investigation workflows are available. Commercial release is blocked by
+customer data access controls, active-model usage rights, continuous event processing, and staging
+verification. See the [repository audit](docs/PROJECT_AUDIT.md), [FYDP alignment](docs/PROJECT_ALIGNMENT.md),
+and [release decision](docs/PRODUCTION_READINESS.md).
+
+**sentilliQ** is an explainable multimodal AI and media-forensics platform for inspecting **English news text, standard images, memes, social-media screenshots, and short videos (up to 300 seconds and 50 MB)** for linguistic credibility risk, visual manipulation/deepfake cues, extracted text signals, and geospatial provenance.
 
 > **Epistemic Scope Guardrail**: Outputs are probabilistic linguistic and forensic indicators—not real-time breaking-news fact verification. Unavailable, unconfigured, or insufficient-input modules are reported transparently and **never** penalize the fused risk score (`overall_risk_score` becomes `null` with `risk_tier: "inconclusive"` when zero modalities produce a predictive result).
 
@@ -11,7 +16,7 @@
 | Pillar | Package | What It Does |
 | :--- | :--- | :--- |
 | **Natural Language Processing (NLP)** | `ai/nlp/` | Linguistic credibility scoring, optional media-bias (`Left` / `Center` / `Right`) and loaded-language estimation, margin confidence with `< 0.50` `"uncertain"` gating, a `>= 15` alphabetic-token floor, leave-one-sentence-out occlusion explanations, and spaCy NER (`GPE`, `LOC`, `FAC`). |
-| **Computer Vision & Video Forensics** | `ai/vision/` | Magic-byte and Pillow image validation (`16–8192 px`, `<= 10 MB`), deterministic JPEG Error Level Analysis (ELA) heatmap generation, EXIF/GPS inspection, single-pass `1 fps` (max `30` frames) OpenCV video keyframe sampling (`<= 60 s`, `<= 50 MB`), YuNet face detection/cropping, and local-only EfficientNet-B0 / ViT-B/16 / HF ViT manipulation & deepfake inference. |
+| **Computer Vision & Video Forensics** | `ai/vision/` | Magic-byte and Pillow image validation, JPEG Error Level Analysis (ELA), EXIF/GPS, OpenCV video keyframe sampling capped at 30 frames, YuNet face detection, and local visual manipulation and deepfake indicators. |
 | **Optical Character Recognition (OCR)** | `ai/ocr/` | Offline-capable EasyOCR (`CRAFT` + `CRNN`) extraction across images, memes, screenshots, and video keyframes with modality-aware preprocessing, social/device UI-chrome stripping, `>= 0.65` confidence filtering, `>= 0.85` fuzzy cross-frame deduplication, and handoff to NLP. |
 | **Geospatial Intelligence** | `ai/geolocation/` | Place-name normalization, `GPE`/`LOC`/`FAC` extraction, word-boundary context disambiguation with near-tie refusal, tiered in-memory + SQLite geocoding cache, rate-limited OpenStreetMap Nominatim lookup, EXIF GPS merging, and coordinate conflict detection. |
 | **Score Fusion & Calibration** | `ai/fusion/` | Configurable, temperature-calibrated aggregation (default experimental base weights: **NLP 50%**, **Vision 35%**, **OCR / Cross-Modal 15%**) with OCR double-counting prevention, active-only weight renormalization, and strict non-penalization of unavailable modules. |
@@ -68,7 +73,7 @@ sentilliQ/
 ## Prerequisites
 
 - **Python**: `3.11` or `3.12` (recommended on Windows: `py -3.12`; `backend/pyproject.toml` supports `>=3.11,<3.14`)
-- **Node.js**: `20 LTS` or newer (with `npm`)
+- **Node.js**: `24 LTS` (with `npm`), matching the CI and Netlify build environments
 - **PostgreSQL**: `16` (optional for basic process liveness `/api/v1/health/live`; required for analysis persistence, history, and `/api/v1/health/ready` database checks)
 - **FFmpeg / FFprobe**: Recommended for video metadata probing (with OpenCV fallback built into `ai/vision/video/probe.py`)
 
@@ -90,7 +95,8 @@ Linux / macOS:
 bash scripts/setup.sh
 ```
 
-This creates `.env` from `.env.example` (if missing), creates the backend Python virtual environment, installs `backend[dev]`, and runs `npm install` in `frontend/`.
+This creates `.env` from `.env.example` if needed, creates the backend Python virtual environment,
+installs `backend[dev,nlp]`, and installs the locked frontend dependencies with `npm ci`.
 
 > **Note (Windows + Google Drive)**: When the repository sits on a Google Drive mounted drive (`G:\`), the PowerShell helper (`scripts/_common.ps1`) automatically places the Python virtual environment in `%LOCALAPPDATA%\multimodal-misinfo-fyp\backend-venv` and syncs the frontend workspace (`node_modules`) to `%LOCALAPPDATA%\multimodal-misinfo-fyp\frontend-workspace` (overridable via `BACKEND_VENV_DIR` and `FRONTEND_WORK_DIR`) to avoid cloud-sync file locks.
 
@@ -165,19 +171,23 @@ Vite proxies `/api` and `/media` to `VITE_BACKEND_PROXY_TARGET` (default `http:/
 | `GET` | `/api/v1/health/ready` | Database connectivity + `model_artifacts/registry.yaml` readiness check |
 | `GET` | `/api/v1/health/db` | PostgreSQL ping latency and status check |
 | `POST` | `/api/v1/analyze/text` | Analyze English text (`50–10,000` chars) via NLP -> Geolocation -> Fusion |
+| `POST` | `/api/v1/analyze/url` | Extract and analyze a supported HTTP(S) article |
+| `POST` | `/api/v1/verify` | Retrieve cited evidence for a submitted claim |
 | `POST` | `/api/v1/analyze/image` | Analyze uploaded image, meme, or screenshot (`JPEG`/`PNG`/`WebP`, `<= 10 MB`) |
-| `POST` | `/api/v1/analyze/video` | Analyze short video clip (`MP4`/`WebM`, `<= 50 MB`, `<= 60 s`) |
+| `POST` | `/api/v1/analyze/video` | Analyze short video clip (`MP4`/`WebM`, up to 50 MB and 300 seconds) |
 | `GET` | `/api/v1/analyses` | Paginated & filterable analysis history (`input_type`, `status`, `risk_tier`, `search`) |
 | `GET` | `/api/v1/analyses/{analysis_id}` | Fetch full persisted `AnalysisResponse` report by UUID |
 | `DELETE` | `/api/v1/analyses/{analysis_id}` | Delete analysis record and associated derivative media artifacts |
-| `GET` | `/media/ela/{analysis_id}.png` | Serve authorized, path-confined ELA PNG heatmap for an existing analysis |
+| `GET` | `/media/ela/{analysis_id}.png` | Serve a path-confined ELA PNG heatmap for an existing analysis |
 
 ### Frontend Pages
 
 - `/` (`Overview`): KPI counts, input/risk breakdown charts, and backend/model readiness indicators
 - `/analyze/text`: English claim or article credibility & geolocation analysis
+- `/verify`: Claim investigation with cited evidence and explicit uncertainty
+- `/analyze/url`: URL extraction and analysis
 - `/analyze/image`: Standard image, meme, and social screenshot upload with dimension/type validation
-- `/analyze/video`: Short video upload (`<= 60 s`, `<= 50 MB`) with `1 fps` keyframe inspection
+- `/analyze/video`: Short video upload up to 300 seconds and 50 MB with bounded keyframe sampling
 - `/results` & `/results/:analysisId`: Modular report breakdown, ELA heatmap link, sentence attribution, and model origin badges
 - `/map`: Interactive Leaflet geospatial map displaying resolved locations (`user_text`, `ocr_text`, `exif_gps`)
 - `/history`: Paginated/searchable past analyses with detail view and delete confirmation

@@ -96,3 +96,35 @@ def test_spacy_geo_extractor_runs_with_en_core_web_sm_and_preserves_provenance()
         for m in mentions
     )
     assert not any(m.normalized_name == "World Health Organization" for m in mentions)
+
+
+def test_paired_qualifier_stops_before_lowercase_verbs_and_biases_us_states() -> None:
+    """Qualifier extraction does not swallow trailing clause text and infers US state bias."""
+    from ai.geolocation.extraction.ner import LocationMention
+    from ai.geolocation.inference.service import GeolocationService
+
+    text = "Officials in Atlanta, Georgia reviewed ballot totals on Tuesday."
+    atl_end = text.index("Atlanta") + len("Atlanta")
+    assert extract_paired_qualifier(text, atl_end) == "Georgia"
+
+    svc = GeolocationService(GeolocationConfig())
+    _, cc_us = svc._build_query_string(
+        LocationMention(
+            surface_form="Atlanta",
+            normalized_name="Atlanta",
+            entity_type=LocationEntityType.GPE,
+            provenance=LocationProvenance.USER_TEXT,
+            paired_qualifier="Georgia",
+        )
+    )
+    _, cc_ge = svc._build_query_string(
+        LocationMention(
+            surface_form="Tbilisi",
+            normalized_name="Tbilisi",
+            entity_type=LocationEntityType.GPE,
+            provenance=LocationProvenance.USER_TEXT,
+            paired_qualifier="Georgia",
+        )
+    )
+    assert cc_us == "US"
+    assert cc_ge is None

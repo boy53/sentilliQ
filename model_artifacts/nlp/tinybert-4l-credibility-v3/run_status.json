@@ -1,0 +1,10 @@
+{
+  "stage": "training",
+  "pid": 25592,
+  "started_at": "2026-12-06T14:35:41.634203+00:00",
+  "updated_at": "2026-12-06T14:35:41.634203+00:00",
+  "model_id": "tinybert-4l-credibility-v3",
+  "registry_changed": false,
+  "threads": 4,
+  "epochs": 3
+}

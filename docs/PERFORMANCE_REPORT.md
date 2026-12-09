@@ -1,5 +1,24 @@
 # Performance Report
 
+## Current local measurements for 7 December 2026
+
+| Measurement | Result |
+| --- | --- |
+| Liveness HTTP requests during AI activity, Windows loopback, 12 sequential samples | Nearest-rank p50 454 ms, p95 3,160 ms. This sample captures local contention and has a wide range. |
+| Cold text analysis with a verification request in flight | Completed, persisted and retrieved in 89.2 seconds after the Transformers import change. |
+| Warm text analysis, including report retrieval | 19.4 seconds and a completed stored result. |
+| Cold standalone live claim verification | HTTP 504 after 62.6–63.4 seconds across three attempts, including one with two CPU math threads. |
+| Warm live claim verification through Vite proxy | 16.9 seconds, seven evidence passages and cited Markdown. |
+| Final frontend production bundle, Node 24 and Vite 8 | Build step 9.96 seconds excluding TypeScript startup. Entry JS 307.56 kB, 99.21 kB gzip. The geography bundle is 177.54 kB, 51.71 kB gzip, and loads with its route. |
+
+The probes ran from a Windows development host with source on a Google Drive mount,
+local model files, SQLite and live provider traffic. They establish a configuration-specific
+baseline. Capacity, provider timeouts, memory headroom, tenant concurrency, database
+pool behavior and sustainable article throughput need a representative staged workload.
+The historical report below records earlier configurations.
+
+## Historical report from 28 November 2026
+
 **Project:** Multimodal AI-Powered Fake News and Misinformation Detection System  
 **Measurement Date:** `2026-11-28`  
 **Execution Host:** Windows (`win32`), Python `3.12.10`, Vite `v6.4.6` / Vitest `v2.1.9`

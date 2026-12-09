@@ -11,4 +11,4 @@ fi
 
 export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
 cd "${REPO_ROOT}/backend"
-exec "${VENV_PYTHON}" -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+exec "${VENV_PYTHON}" -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --no-access-log

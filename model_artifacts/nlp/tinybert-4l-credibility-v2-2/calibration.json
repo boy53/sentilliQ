@@ -1,0 +1,15 @@
+{
+  "model_id": "tinybert-4l-credibility-v2-2",
+  "split": "valid",
+  "samples": 3431,
+  "best_temperature": 1.18,
+  "nll_before": 0.259277,
+  "nll_after": 0.255558,
+  "ece_before": 0.033538,
+  "ece_after": 0.0301,
+  "selective_coverage_before_0_50": 0.841737,
+  "selective_accuracy_before_0_50": 0.936288,
+  "selective_coverage_after_0_50": 0.811134,
+  "selective_accuracy_after_0_50": 0.94682,
+  "calibrated_at": "2026-12-06T17:36:22.187455+00:00"
+}

@@ -133,10 +133,7 @@ describe("System QA & frontend security/resilience regression suite", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/workspace"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/workspace"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -188,10 +185,7 @@ describe("System QA & frontend security/resilience regression suite", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={["/analyze/image"]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={["/analyze/image"]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,
@@ -247,9 +241,7 @@ describe("System QA & frontend security/resilience regression suite", () => {
     const safeReport = makeSampleResponse(validId);
 
     const { rerender } = render(
-      <MemoryRouter
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter>
         <AnalysisReportView response={safeReport} />
       </MemoryRouter>,
     );
@@ -262,9 +254,7 @@ describe("System QA & frontend security/resilience regression suite", () => {
     const unsafeReport = makeSampleResponse(validId);
     unsafeReport.results.vision!.ela!.artifact_url = "javascript:alert(1)";
     rerender(
-      <MemoryRouter
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter>
         <AnalysisReportView response={unsafeReport} />
       </MemoryRouter>,
     );
@@ -375,10 +365,7 @@ describe("System QA & frontend security/resilience regression suite", () => {
 
     render(
       <AppProviders>
-        <MemoryRouter
-          initialEntries={[`/results/${validId}`]}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter initialEntries={[`/results/${validId}`]}>
           <AppRoutes />
         </MemoryRouter>
       </AppProviders>,

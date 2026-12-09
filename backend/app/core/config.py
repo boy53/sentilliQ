@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     geocoder_user_agent: str = "multimodal-misinfo-fyp/0.1.0"
     geocoder_rate_limit_seconds: float = Field(default=1.1, ge=0.0)
     geocoder_allow_live: bool = True
+    geocoder_cache_path: Path | None = None
 
     text_analysis_timeout_seconds: float = Field(default=90.0, gt=0.0, le=300.0)
     image_analysis_timeout_seconds: float = Field(default=120.0, gt=0.0, le=300.0)
@@ -122,13 +123,21 @@ class Settings(BaseSettings):
     max_url_page_bytes: int = Field(default=2 * 1024 * 1024, ge=4096, le=20 * 1024 * 1024)
     max_url_images_to_inspect: int = Field(default=1, ge=0, le=5)
     allow_private_url_targets: bool = Field(default=False)
+    require_auth: bool | None = None
+    auth_registration_enabled: bool | None = None
+    allow_public_verification: bool | None = None
+    auth_session_hours: int = Field(default=8, ge=1, le=24)
 
     # External Verification & RAG Sources (open sources run keyless; keys optional)
-    verification_timeout_seconds: float = Field(default=10.0, gt=0.5, le=60.0)
+    verification_timeout_seconds: float = Field(default=60.0, gt=0.5, le=120.0)
     verification_allow_live: bool = True
+    enable_decisive_verification: bool | None = None
     enable_wikipedia_rag: bool = True
     enable_open_news_rag: bool = True
     enable_nli_stance_verification: bool = True
+    enable_cross_encoder_reranking: bool = False
+    enable_bert_sentence_embeddings: bool = True
+    sentence_embedding_model_id: str = "sentence-transformers/all-MiniLM-L6-v2"
     verification_cache_ttl_seconds: int = Field(default=600, ge=0, le=86400)
     verification_cache_max_entries: int = Field(default=256, ge=0, le=4096)
     enable_google_fact_check: bool = True
@@ -216,6 +225,8 @@ class Settings(BaseSettings):
                 "Wildcard '*' in cors_origins is not permitted when cors_allow_credentials is True."
             )
         if self.app_env == "production":
+            if self.allow_private_url_targets:
+                raise ValueError("Private outbound URL targets are not permitted in production.")
             if "*" in self.cors_origins:
                 raise ValueError(
                     "Wildcard '*' in cors_origins is not permitted when app_env is 'production'."
@@ -240,6 +251,38 @@ class Settings(BaseSettings):
                     "Placeholder password in DATABASE_URL is not permitted in production."
                 )
         return self
+
+    @property
+    def analysis_login_required(self) -> bool:
+        return (
+            self.require_auth
+            if self.require_auth is not None
+            else self.app_env in {"production", "staging"}
+        )
+
+    @property
+    def self_registration_allowed(self) -> bool:
+        return (
+            self.auth_registration_enabled
+            if self.auth_registration_enabled is not None
+            else self.app_env in {"development", "test"}
+        )
+
+    @property
+    def public_verification_allowed(self) -> bool:
+        return (
+            self.allow_public_verification
+            if self.allow_public_verification is not None
+            else not self.analysis_login_required
+        )
+
+    @property
+    def decisive_verification_allowed(self) -> bool:
+        return (
+            self.enable_decisive_verification
+            if self.enable_decisive_verification is not None
+            else self.app_env in {"development", "test"}
+        )
 
     def get_database_url(self) -> str | None:
         """Resolve SQLAlchemy database URL from DATABASE_URL or POSTGRES_* env vars."""

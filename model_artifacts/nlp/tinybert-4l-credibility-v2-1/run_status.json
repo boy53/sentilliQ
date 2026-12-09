@@ -1,0 +1,12 @@
+{
+  "stage": "complete",
+  "pid": 4412,
+  "started_at": "2026-12-06T16:16:08.746586+00:00",
+  "updated_at": "2026-12-06T16:53:54.122606+00:00",
+  "model_id": "tinybert-4l-credibility-v2-1",
+  "registry_changed": false,
+  "baseline_valid_macro_f1": 0.877662,
+  "candidate_valid_macro_f1": 0.875764,
+  "validation_improved": false,
+  "validation_macro_f1_delta": -0.001898
+}

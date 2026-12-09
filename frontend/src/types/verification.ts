@@ -1,3 +1,6 @@
+import type { AnalysisResponse } from "./analysis";
+import type { GeolocationResult } from "./geolocation";
+
 export type VerificationSourceStatus =
   "available" | "unavailable" | "disabled" | "error";
 
@@ -10,6 +13,9 @@ export type EvidenceSourceType = "fact_check" | "wikipedia" | "news";
 
 export type ClaimVerificationStatus =
   "supported" | "contested" | "refuted" | "unverified";
+
+export type EventClusterStance =
+  "corroborating" | "contradicting" | "contested" | "related";
 
 export interface FactCheckMatch {
   claim_text: string;
@@ -87,9 +93,23 @@ export interface EvidencePassage {
   publisher: string | null;
   published_at: string | null;
   relevance_score: number;
+  semantic_score?: number | null;
   stance: NewsStanceHint;
   matched_claim_index: number | null;
+  event_cluster?: number | null;
   rating: string | null;
+}
+
+export interface EventClusterSummary {
+  cluster_id: number;
+  label: string;
+  event_date: string | null;
+  stance: EventClusterStance;
+  passage_ids: string[];
+  source_count: number;
+  publishers: string[];
+  coherence_score: number | null;
+  summary: string | null;
 }
 
 export interface ClaimVerificationItem {
@@ -118,6 +138,7 @@ export interface EvidenceVerificationResult {
   knowledge_base?: KnowledgeSourceResult | null;
   claims?: ClaimVerificationItem[];
   evidence_passages?: EvidencePassage[];
+  event_clusters?: EventClusterSummary[];
 }
 
 export interface UrlExtractionSummary {
@@ -130,4 +151,20 @@ export interface UrlExtractionSummary {
   images_found: number;
   images_analyzed: number;
   primary_image_url: string | null;
+}
+
+export interface FactVerifyRequest {
+  schema_version?: string;
+  claim: string;
+  title?: string | null;
+  skip_cache?: boolean;
+}
+
+export interface FactVerifyResponse {
+  schema_version: string;
+  claim: string;
+  verification: EvidenceVerificationResult;
+  proof_markdown?: string;
+  analysis?: AnalysisResponse;
+  geolocation?: GeolocationResult | null;
 }

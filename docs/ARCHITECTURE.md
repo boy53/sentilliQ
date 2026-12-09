@@ -1,5 +1,28 @@
 # System Architecture Specification
 
+## Implemented request path and proposed event pipeline
+
+React and Axios call FastAPI routes under `/api/v1`. The analysis orchestrator dispatches
+work to threads, shares media sampling between Vision and OCR, passes cleaned OCR into
+NLP and location extraction, and writes typed results with SQLAlchemy repositories.
+PostgreSQL is the production DB target. ELA media uses local filesystem paths. Standalone
+verification retrieves passages, clusters them per request, and returns a cited result.
+The workers package has no durable job runner. The design sections below describe earlier
+requirements and should be read together with the [current audit](PROJECT_AUDIT.md).
+
+For the pilot, retain the FastAPI monolith and start one separate worker backed by
+PostgreSQL job leases. Persist source configuration, normalized reports and versions,
+stable event IDs, event membership with versioned assignment, claim/evidence relations,
+analyst decisions, and an alert outbox. Each stage should have explicit state, idempotent
+keys, bounded retries and source-level backoff. Use measured corpus and query growth to
+decide whether PostgreSQL full-text and vector indexing are sufficient. Keep inference
+module interfaces and record the model plus configuration version with each output.
+
+Browser and API authentication should establish workspace membership before any tenant data
+query. A central repository policy scopes analysis rows, event state, uploads, artifacts,
+evidence retrieval, and cache keys. Backfill ownership on a verified copy before enabling
+legacy access. Use read-only public source data for public workflows where permissions permit.
+
 ## 1. Architectural Overview & Core Design Principles
 
 The **Multimodal AI-Powered Fake News and Misinformation Detection System** is designed as a **Modular Monorepo** housing a **Modular Monolith FastAPI Backend**, an **Asynchronous Inference Worker**, **Domain-Isolated AI Packages**, a **Shared Contract Layer**, and a **React + Leaflet SPA**.

@@ -1,12 +1,4 @@
-import {
-  ArrowRight,
-  Database,
-  FileText,
-  Film,
-  Image as ImageIcon,
-  Link2,
-  RefreshCw,
-} from "lucide-react";
+import { ArrowRight, Database, FileText, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -597,36 +589,13 @@ export function OverviewDashboardFeature() {
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          <Link
-            to="/analyze/text"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
-          >
-            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze text
-          </Link>
-          <Link
-            to="/analyze/url"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze URL
-          </Link>
-          <Link
-            to="/analyze/image"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze image
-          </Link>
-          <Link
-            to="/analyze/video"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <Film className="h-3.5 w-3.5" aria-hidden="true" />
-            Analyze video
-          </Link>
-        </div>
+        <Link
+          to="/analyze"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+        >
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+          New analysis
+        </Link>
 
         <Button
           variant="ghost"
@@ -685,7 +654,7 @@ export function OverviewDashboardFeature() {
         <StatCard
           label="Video analyses"
           value={data ? String(data.video) : "—"}
-          meta="Clips up to 60 s"
+          meta="Clips up to 300 s"
         />
       </div>
 

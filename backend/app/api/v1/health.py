@@ -1,6 +1,6 @@
 """Thin HTTP endpoints for health, liveness, readiness, and database probes."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.dependencies import HealthServiceDep
 from app.schemas.health import (
@@ -25,10 +25,18 @@ def liveness_check(health_service: HealthServiceDep) -> LivenessResponse:
     return health_service.get_liveness()
 
 
-@router.get("/health/ready", response_model=ReadinessResponse, summary="Dependency readiness probe")
-def readiness_check(health_service: HealthServiceDep) -> ReadinessResponse:
+@router.get(
+    "/health/ready",
+    response_model=ReadinessResponse,
+    responses={503: {"model": ReadinessResponse, "description": "Required dependency unavailable"}},
+    summary="Dependency readiness probe",
+)
+def readiness_check(health_service: HealthServiceDep, response: Response) -> ReadinessResponse:
     """Report connectivity to PostgreSQL and availability of model_artifacts/registry.yaml."""
-    return health_service.get_readiness()
+    result = health_service.get_readiness()
+    if result.status != "ready":
+        response.status_code = 503
+    return result
 
 
 @router.get("/health/db", response_model=DatabaseHealthResponse, summary="Database health probe")

@@ -8,8 +8,13 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Protocol
 
-from ai.base.fetch import ModelChecksumError, locate_weights_file
+from ai.base.fetch import (
+    ModelChecksumError,
+    locate_weights_file,
+    stage_local_ntfs_model_dir,
+)
 from ai.base.registry import sha256_file
+from ai.base.transformers_runtime import transformers_import_lock
 from ai.nlp.models.errors import NLPModelUnavailableError
 from shared.contracts.verification import NewsStanceHint
 
@@ -98,6 +103,11 @@ def _resolve_device(requested: str, torch_mod: Any) -> str:
 class TransformersNLIStanceClassifier:
     """Thread-safe, lazy-loading local NLI cross-encoder with SHA-256 verification."""
 
+    # Encoder embeddings from an NLI cross-encoder share a strong common direction,
+    # so corpus mean-centering is required before cosine similarity is meaningful.
+    embedding_centering = True
+    semantic_floor = 0.0
+
     def __init__(
         self,
         *,
@@ -142,6 +152,7 @@ class TransformersNLIStanceClassifier:
                     f"NLI stance model weights not found in '{self._model_dir}'."
                 )
 
+            actual_sha: str | None = self._expected_sha256
             if self._expected_sha256 is not None:
                 actual_sha = sha256_file(weights_path)
                 if actual_sha != self._expected_sha256:
@@ -150,13 +161,20 @@ class TransformersNLIStanceClassifier:
                         f"expected {self._expected_sha256}, got {actual_sha}."
                     )
 
+            load_dir = stage_local_ntfs_model_dir(self._model_dir, actual_sha)
+
             import torch
-            from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+            with transformers_import_lock:
+                from transformers import (
+                    AutoModelForSequenceClassification,
+                    AutoTokenizer,
+                )
 
             resolved_device = _resolve_device(self._requested_device, torch)
-            tokenizer = AutoTokenizer.from_pretrained(str(self._model_dir), local_files_only=True)
+            tokenizer = AutoTokenizer.from_pretrained(str(load_dir), local_files_only=True)
             model = AutoModelForSequenceClassification.from_pretrained(
-                str(self._model_dir),
+                str(load_dir),
                 local_files_only=True,
             )
             label_indices = resolve_nli_label_indices(model.config.id2label)
@@ -213,3 +231,85 @@ class TransformersNLIStanceClassifier:
                         )
                     )
         return results
+
+    def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Mean-pool the local encoder when no dedicated sentence embedder is available."""
+        if not texts:
+            return []
+        self._ensure_loaded()
+        import torch
+
+        assert self._tokenizer is not None and self._model is not None
+        vectors: list[list[float]] = []
+        with torch.inference_mode():
+            for start in range(0, len(texts), self._batch_size):
+                encoded = self._tokenizer(
+                    list(texts[start : start + self._batch_size]),
+                    padding=True,
+                    truncation=True,
+                    max_length=min(self._max_length, 384),
+                    return_special_tokens_mask=True,
+                    return_tensors="pt",
+                ).to(self._device)
+                special = encoded.pop("special_tokens_mask")
+                mask = (encoded["attention_mask"].bool() & ~special.bool()).unsqueeze(-1)
+                hidden = self._model.base_model(**encoded).last_hidden_state.float()
+                pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1)
+                vectors.extend(torch.nn.functional.normalize(pooled, dim=-1).cpu().tolist())
+        return vectors
+
+
+class CascadedNLIStanceClassifier:
+    """Two-stage NLI cascade: fast screening (xsmall) verified by DeBERTa-v3-base."""
+
+    def __init__(
+        self,
+        *,
+        fast_classifier: NLIStanceClassifierProtocol,
+        strong_classifier: NLIStanceClassifierProtocol,
+        neutral_skip_threshold: float = 0.985,
+    ) -> None:
+        self._fast = fast_classifier
+        self._strong = strong_classifier
+        self._neutral_skip_threshold = float(neutral_skip_threshold)
+        self.embedding_centering = bool(getattr(fast_classifier, "embedding_centering", True))
+        self.semantic_floor = float(getattr(fast_classifier, "semantic_floor", 0.0))
+
+    def is_available(self) -> bool:
+        """Return True when the fast screening model is available (strong optional)."""
+        return bool(self._fast.is_available())
+
+    def embed_texts(self, texts: Sequence[str]) -> list[list[float]]:
+        """Delegate fallback sentence embeddings to the faster Stage-1 encoder."""
+        embed_fn = getattr(self._fast, "embed_texts", None)
+        if callable(embed_fn):
+            return embed_fn(texts)
+        embed_fn_strong = getattr(self._strong, "embed_texts", None)
+        if callable(embed_fn_strong):
+            return embed_fn_strong(texts)
+        return []
+
+    def predict_stance_batch(self, pairs: Sequence[tuple[str, str]]) -> list[NLIStanceScores]:
+        """Screen all pairs with Stage 1 and escalate decisive or borderline pairs to Stage 2."""
+        if not pairs:
+            return []
+        fast_scores = list(self._fast.predict_stance_batch(pairs))
+        if not self._strong.is_available() or len(fast_scores) != len(pairs):
+            return fast_scores
+
+        escalate_indices = [
+            idx
+            for idx, score in enumerate(fast_scores)
+            if score.stance in ("corroborating", "contradicting")
+            or float(score.neutral) < self._neutral_skip_threshold
+        ]
+        if not escalate_indices:
+            return fast_scores
+
+        escalate_pairs = [pairs[idx] for idx in escalate_indices]
+        strong_scores = list(self._strong.predict_stance_batch(escalate_pairs))
+        if len(strong_scores) == len(escalate_indices):
+            for idx, refined in zip(escalate_indices, strong_scores, strict=True):
+                fast_scores[idx] = refined
+        return fast_scores
+

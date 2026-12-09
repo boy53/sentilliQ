@@ -339,16 +339,10 @@ export function AnalysisResultsPage() {
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Link
-                to="/analyze/text"
+                to="/analyze"
                 className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-medium text-white hover:bg-accent-hover dark:text-slate-950"
               >
-                Analyze text
-              </Link>
-              <Link
-                to="/analyze/image"
-                className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface px-3 text-xs font-medium text-ink hover:bg-elevated"
-              >
-                Analyze image
+                New analysis
               </Link>
               <Link
                 to="/history"

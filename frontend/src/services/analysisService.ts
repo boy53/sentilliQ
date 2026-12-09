@@ -4,6 +4,8 @@ import {
   type AnalysisHistory,
   type AnalysisHistoryQuery,
   type AnalysisResponse,
+  type FactVerifyRequest,
+  type FactVerifyResponse,
   type ImageAnalysisFormFields,
   type ImageInputSubtype,
   type TextAnalysisCreateRequest,
@@ -14,6 +16,7 @@ import { API_TIMEOUTS, httpClient } from "./http";
 
 export type AnalyzeTextPayload = TextAnalysisCreateRequest;
 export type AnalyzeUrlPayload = UrlAnalysisCreateRequest;
+export type VerifyFactPayload = FactVerifyRequest;
 
 export interface AnalyzeImageParams extends ImageAnalysisFormFields {
   input_type?: ImageInputSubtype;
@@ -85,6 +88,25 @@ export async function analyzeUrl(
     "/analyze/url",
     requestBody,
     { signal, timeout: API_TIMEOUTS.URL_ANALYSIS },
+  );
+  return data;
+}
+
+export async function verifyFact(
+  payload: VerifyFactPayload,
+  signal?: AbortSignal,
+): Promise<FactVerifyResponse> {
+  const requestBody: FactVerifyRequest = {
+    schema_version: payload.schema_version ?? SCHEMA_VERSION,
+    claim: payload.claim.trim(),
+    title: payload.title?.trim() || null,
+    skip_cache: Boolean(payload.skip_cache),
+  };
+
+  const { data } = await httpClient.post<FactVerifyResponse>(
+    "/verify",
+    requestBody,
+    { signal, timeout: API_TIMEOUTS.TEXT_ANALYSIS },
   );
   return data;
 }

@@ -163,6 +163,6 @@ def test_check_database_health_and_endpoint_handle_connected_and_unavailable() -
     parsed_db = DatabaseHealthResponse.model_validate(db_resp.json())
     assert parsed_db.status == "unavailable"
 
-    assert ready_resp.status_code == 200
+    assert ready_resp.status_code == 503
     assert ready_resp.json()["status"] == "degraded"
     assert ready_resp.json()["checks"]["database"] == "unavailable"
