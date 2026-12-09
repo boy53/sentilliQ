@@ -124,7 +124,7 @@ flowchart TD
     NAV --> P_HI["HistoryPage"]
 
     P_AN --> UP["MultimodalDropzone (Text + Image/Meme/Screenshot/Video)"]
-    P_AN --> VAL["ClientValidationBar (Size/MIME/60s Guard)"]
+    P_AN --> VAL["ClientValidationBar (Size/MIME/300s Guard)"]
     P_AN --> STP["LiveAnalysisStepper (Polling Progress via useAnalysisPolling)"]
 
     P_RP --> VER["ExecutiveVerdictCard (Composite Risk Tier + Confidence + Modality Pills)"]

@@ -156,6 +156,19 @@ bash scripts/dev-frontend.sh
 
 Vite proxies `/api` and `/media` to `VITE_BACKEND_PROXY_TARGET` (default `http://127.0.0.1:8000`).
 
+### Alternative: Docker Compose
+
+```powershell
+# Development stack (PostgreSQL + backend + frontend behind nginx)
+docker compose -f docker-compose.dev.yml up --build
+
+# Production-like stack (adds a singleton feed-ingestion worker)
+$env:POSTGRES_PASSWORD = "YOUR_LOCAL_PASSWORD"
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Images are defined in [docker/backend.Dockerfile](docker/backend.Dockerfile) (Python 3.12 + ffmpeg + Alembic migration on start) and [docker/frontend.Dockerfile](docker/frontend.Dockerfile) (Node 24 build → nginx with `/api` and `/media` reverse proxy via [docker/nginx.conf](docker/nginx.conf)).
+
 ---
 
 ## API Overview & Frontend Routes

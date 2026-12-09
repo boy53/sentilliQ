@@ -33,11 +33,7 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float | None:
 
 
 def _status_for_confidence(conf: float) -> ModuleStatus:
-    return (
-        ModuleStatus.LOW_CONFIDENCE
-        if conf < LOW_CONFIDENCE_THRESHOLD
-        else ModuleStatus.SUCCESS
-    )
+    return ModuleStatus.LOW_CONFIDENCE if conf < LOW_CONFIDENCE_THRESHOLD else ModuleStatus.SUCCESS
 
 
 def compute_cross_modal_consistency(
@@ -108,8 +104,10 @@ def compute_cross_modal_consistency(
 
     effective_cos = max(0.0, cos_sim) if cos_sim is not None else containment
 
-    if date_conflict or geo_conflict or (
-        disjoint_ents and effective_cos < 0.28 and containment < 0.12
+    if (
+        date_conflict
+        or geo_conflict
+        or (disjoint_ents and effective_cos < 0.28 and containment < 0.12)
     ):
         reasons: list[str] = []
         if date_conflict:

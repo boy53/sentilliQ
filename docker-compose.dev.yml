@@ -1,0 +1,50 @@
+# Development stack: docker compose -f docker-compose.dev.yml up --build
+# Frontend dev server (Vite) proxies /api and /media to the backend container.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdevpassword}
+      POSTGRES_DB: misinfo_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d misinfo_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-localdevpassword}@postgres:5432/misinfo_db
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      MODEL_REGISTRY_PATH: ./model_artifacts/registry.yaml
+      MEDIA_STORAGE_DIR: /app/storage/media
+      LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
+    volumes:
+      - media_data:/app/storage/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  media_data:

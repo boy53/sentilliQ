@@ -414,12 +414,16 @@ def ensure_registered_models(
                 )
                 continue
 
-        if role in {
-            "verification_nli",
-            "verification_nli_fast",
-            "verification_reranker",
-            "verification_embedder",
-        } and entry.base_model:
+        if (
+            role
+            in {
+                "verification_nli",
+                "verification_nli_fast",
+                "verification_reranker",
+                "verification_embedder",
+            }
+            and entry.base_model
+        ):
             fetched_path = download_from_hf_repo(
                 entry,
                 target_dir,

@@ -64,7 +64,7 @@ Infrastructure, database persistence, security guardrails, input validation, mod
 
 ### Step 5 — Input Validation & Honest Results Display
 - Backend (`backend/app/services/analysis_orchestrator.py`) and frontend (`frontend/src/utils/validation.ts`) enforce `>= 50` non-whitespace characters, `<= 10,000` characters, and `>= 15` alphabetic words (excluding URLs), rejecting empty and link-only text inputs with HTTP `422` (`TEXT_TOO_SHORT`) and plain guidance.
-- Image validation (`<= 10 MB`, magic-byte verified `JPEG`/`PNG`/`WebP`, corrupt images rejected `422`) and video validation (`<= 50 MB`, `<= 60s`, `MP4`/`WebM`) verified via integration tests.
+- Image validation (`<= 10 MB`, magic-byte verified `JPEG`/`PNG`/`WebP`, corrupt images rejected `422`) and video validation (`<= 50 MB`, `<= 300s`, `MP4`/`WebM`) verified via integration tests.
 - Shared `DEFAULT_AI_DISCLAIMER` and the Results page explicitly state: `"Outputs reflect linguistic credibility signals, not fact-checking against live sources, and probabilistic linguistic and forensic indicators."` and always render confidence alongside verdict.
 
 ### Step 6 — Security, Rate Limiting & Log Redaction

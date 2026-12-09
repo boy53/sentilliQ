@@ -158,34 +158,46 @@ def test_composite_social_footer_and_dot_clock_filtering() -> None:
     footer_bbox = BoundingBox(x_min=10.0, y_min=300.0, x_max=300.0, y_max=335.0)
     top_bbox = BoundingBox(x_min=10.0, y_min=8.0, x_max=90.0, y_max=28.0)
 
-    assert is_ui_chrome_region(
-        "10.42 PM",
-        bbox=top_bbox,
-        image_width=400,
-        image_height=600,
-        input_type=InputType.SCREENSHOT,
-    ) is True
-    assert is_ui_chrome_region(
-        "3.14",
-        bbox=footer_bbox,
-        image_width=400,
-        image_height=600,
-        input_type=InputType.SCREENSHOT,
-    ) is False
-    assert is_ui_chrome_region(
-        "Reply  Share  142 likes",
-        bbox=footer_bbox,
-        image_width=400,
-        image_height=600,
-        input_type=InputType.SCREENSHOT,
-    ) is True
-    assert is_ui_chrome_region(
-        "Retweets 480  Subscribe",
-        bbox=footer_bbox,
-        image_width=400,
-        image_height=600,
-        input_type=InputType.SCREENSHOT,
-    ) is True
+    assert (
+        is_ui_chrome_region(
+            "10.42 PM",
+            bbox=top_bbox,
+            image_width=400,
+            image_height=600,
+            input_type=InputType.SCREENSHOT,
+        )
+        is True
+    )
+    assert (
+        is_ui_chrome_region(
+            "3.14",
+            bbox=footer_bbox,
+            image_width=400,
+            image_height=600,
+            input_type=InputType.SCREENSHOT,
+        )
+        is False
+    )
+    assert (
+        is_ui_chrome_region(
+            "Reply  Share  142 likes",
+            bbox=footer_bbox,
+            image_width=400,
+            image_height=600,
+            input_type=InputType.SCREENSHOT,
+        )
+        is True
+    )
+    assert (
+        is_ui_chrome_region(
+            "Retweets 480  Subscribe",
+            bbox=footer_bbox,
+            image_width=400,
+            image_height=600,
+            input_type=InputType.SCREENSHOT,
+        )
+        is True
+    )
     cleaned, stripped = strip_inline_ui_chrome(
         "9.15 AM Market update from Karachi  Reply  Share  142 likes"
     )

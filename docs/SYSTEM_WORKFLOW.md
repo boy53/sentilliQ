@@ -25,7 +25,7 @@ sequenceDiagram
     participant FUS as "Multimodal Fusion Service"
 
     U->>API: "POST /api/v1/analyses (text, file, modality_hint)"
-    API->>SEC: "Validate magic bytes, size cap, ffprobe duration <= 60s"
+    API->>SEC: "Validate magic bytes, size cap, ffprobe duration <= 300s"
     SEC-->>API: "ValidatedMediaMetadata + content_sha256"
     API->>DB: "Check SHA-256 cache; if miss, store artifact & create queued job"
     DB-->>API: "job_id (status: queued)"
@@ -91,7 +91,7 @@ flowchart TD
     N1 --> CLIP1["Run CLIP Consistency (Primary Image vs. Combined Text)"]
     CLIP1 --> FUSE
 
-    TYPE -->|"Short Video (<= 60s, <= 50MB)"| V1["ffprobe Check + Single-Pass 1 fps Sampler (Max 30 Frames)"]
+    TYPE -->|"Short Video (<= 300s, <= 50MB)"| V1["ffprobe Check + Single-Pass 1 fps Sampler (Max 30 Frames)"]
     V1 --> V2["Keyframe PaddleOCR + >= 0.85 Cross-Frame Fuzzy Deduplication"]
     V1 --> V3["Per-Frame Face Crop + Deepfake Top-K Pooling + Keyframe Tamper"]
     V2 --> MERGE_V["Merge user_text + deduplicated_ocr_text"]
@@ -134,7 +134,7 @@ A non-fatal limitation in one modality **must never crash the entire analysis**.
 | EXIF metadata stripped (standard on WhatsApp/X downloads) | `VisionResult.exif` | `completed` (`exif_present: false`) | Treated as normal social-media behavior—not penalized as tampering. |
 | Nominatim rate-limited (`429`) or offline | `GeoResult` | `partial` | Resolves known places via PostgreSQL cache + `geonamescache`; marks unresolved obscure names as `unresolved` without failing job. |
 | Zero geographic entities found in text/OCR/EXIF | `GeoResult` | `not_applicable` | Returns empty `locations: []`; Leaflet map renders clean empty state (`"No geographical references detected"`). |
-| Magic-byte mismatch or video `> 60s` / `> 50MB` | Ingestion | `422` / `failed` | Rejected synchronously before queueing; zero worker resources consumed. |
+| Magic-byte mismatch or video `> 300s` / `> 50MB` | Ingestion | `422` / `failed` | Rejected synchronously before queueing; zero worker resources consumed. |
 
 ---
 

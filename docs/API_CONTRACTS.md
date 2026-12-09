@@ -137,7 +137,7 @@ Every AI module attaches provenance metadata for reproducibility and thesis audi
 
 | Schema | Purpose | Key Validation Rules |
 | :--- | :--- | :--- |
-| `AnalysisRequest` | Submission contract | `text`: `media` must be `null` and `50 <= len(text.strip()) <= 10000`. `image`/`meme`/`screenshot`: `media` required, MIME in `image/{jpeg,png,webp}`, `size_bytes <= 10 MiB`, `duration_seconds` is `null`. `video`: `media` required, MIME in `video/{mp4,webm}`, `size_bytes <= 50 MiB`, `duration_seconds <= 60s`. |
+| `AnalysisRequest` | Submission contract | `text`: `media` must be `null` and `50 <= len(text.strip()) <= 10000`. `image`/`meme`/`screenshot`: `media` required, MIME in `image/{jpeg,png,webp}`, `size_bytes <= 10 MiB`, `duration_seconds` is `null`. `video`: `media` required, MIME in `video/{mp4,webm}`, `size_bytes <= 50 MiB`, `duration_seconds <= 300s`. |
 | `ProcessingStatus` | Async polling contract | `progress_percent` in `[0, 100]`, `updated_at >= created_at`, `completed` requires `stage=completed` & `progress_percent=100`, `failed` requires `error != null`. |
 | `NLPResult` | Linguistic risk, bias & NER | Predictive states require `alphabetic_token_count >= 15`, `credibility != null`, and `verdict != "insufficient_information"`; `low_confidence` requires `verdict` in `{"uncertain", null}`; `BiasProbabilities` and non-empty `label_probabilities` sum to `1.0 ± 0.01`; `MediaBiasPrediction.loaded_language_score` is nullable; `entities` (`NamedEntity[]`) may appear across all statuses. |
 | `VisionResult` | ELA, EXIF, tamper, deepfake | `sampled_frame_count` in `[0, 30]`; `deepfake.faces_detected == 0` forbids predictive deepfake status; non-predictive states forbid scores. |

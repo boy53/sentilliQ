@@ -20,7 +20,7 @@ findings for the selected repository.
 | Medium | `backend/app/db/migrations`, `backend/app/repositories` | Schema tracks analyses, model outputs, resolved locations and file metadata. PostgreSQL and SQLite migration execution have separate evidence. Production backup/restore, job state and multi-tenant consistency remain unverified. |
 | Medium | `frontend/src/app/router.tsx`, `frontend/src/features/dashboard`, `features/map`, `features/history` | UI routes are wired to APIs. Dashboard and map read analysis history. Neither is a live event feed. Compare contract wiring and runtime results in the [test report](TEST_REPORT.md). |
 | Medium | `.github/workflows/ci.yml`, `render.yaml`, `frontend/netlify.toml` | Existing CI, a frontend lockfile and deploy definitions are present. Python pins, supply-chain scans, provisioned staging, persistent media, restore and rollout evidence are incomplete. |
-| Medium | `shared/constants.py`, migration `20261207_0003`, `docs/REQUIREMENTS.md` | The working tree permits up to 300 seconds, while the earlier repository spec lists 60 seconds. Validate load and document the academic scope change before setting a customer workload promise. |
+| Medium | `shared/constants.py`, migration `20261207_0003`, `docs/REQUIREMENTS.md` | The working tree permits up to 300 seconds, while the earlier repository spec listed 60 seconds. Resolved: all specification documents now state the `300s` cap matching `MAX_VIDEO_DURATION_SECONDS` and migration `20261207_0003`. Validate load before setting a customer workload promise. |
 
 The code supports a local request-driven investigation product with multimodal indicators.
 Production continuity, licensed operation, isolated customer use, and a Google-based

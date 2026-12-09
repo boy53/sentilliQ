@@ -103,13 +103,34 @@ def register_model(registry_path: Path, role: str, entry: RegistryEntry) -> Mode
     return updated
 
 
+# Process-local digest cache keyed by (path, size, mtime_ns). Model weights are
+# immutable once deployed, so re-hashing multi-hundred-MB files at every startup,
+# lifespan restart, and model load is pure waste (minutes on network drives).
+# A replaced file changes size and/or mtime and therefore misses the cache.
+_SHA256_CACHE: dict[tuple[str, int, int], str] = {}
+
+
 def sha256_file(path: Path, *, chunk_size: int = 1024 * 1024) -> str:
-    """Compute lowercase hexadecimal SHA-256 digest of a file in bounded chunks."""
+    """Compute lowercase hexadecimal SHA-256 digest of a file in bounded chunks.
+
+    Results are cached per process keyed by resolved path, size, and mtime_ns.
+    """
+    resolved = Path(path)
+    try:
+        stat = resolved.stat()
+        cache_key = (str(resolved.resolve()), stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        cache_key = None
+    if cache_key is not None and cache_key in _SHA256_CACHE:
+        return _SHA256_CACHE[cache_key]
     digest = sha256()
-    with Path(path).open("rb") as handle:
+    with resolved.open("rb") as handle:
         while True:
             chunk = handle.read(chunk_size)
             if not chunk:
                 break
             digest.update(chunk)
-    return digest.hexdigest()
+    result = digest.hexdigest()
+    if cache_key is not None:
+        _SHA256_CACHE[cache_key] = result
+    return result

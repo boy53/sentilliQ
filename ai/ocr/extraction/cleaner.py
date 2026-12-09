@@ -10,9 +10,7 @@ _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SPACE_RE = re.compile(r"[ \t\r\f\v]+")
 _ALPHA_TOKEN_RE = re.compile(r"[A-Za-z]+")
 
-_CLOCK_ONLY_RE = re.compile(
-    r"^(?:\d{1,2}:\d{2}(?:\s?[APap][Mm])?|\d{1,2}\.\d{2}\s?[APap][Mm])$"
-)
+_CLOCK_ONLY_RE = re.compile(r"^(?:\d{1,2}:\d{2}(?:\s?[APap][Mm])?|\d{1,2}\.\d{2}\s?[APap][Mm])$")
 _LEADING_CLOCK_RE = re.compile(
     r"^(?:\d{1,2}:\d{2}(?:\s?[APap][Mm])?|\d{1,2}\.\d{2}\s?[APap][Mm])\s+(?=\S)"
 )

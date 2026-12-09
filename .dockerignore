@@ -1,0 +1,63 @@
+# Build context exclusions — keep secrets, local state, and multi-hundred-MB
+# model binaries out of the production image. Weights are fetched and
+# SHA-256-verified at container start (see Dockerfile).
+.git
+.github
+.vscode
+.venv
+backend/.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+
+# Never bake local secrets into an image.
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+
+# Frontend is deployed separately (Netlify); not needed in the API image.
+frontend/node_modules
+frontend/dist
+frontend/coverage
+
+# Local data and runtime state.
+datasets/raw/*
+datasets/processed/*
+storage/*
+**/*.db
+**/*.sqlite3
+
+# Notebooks and evaluation WIP scripts are not runtime dependencies.
+notebooks
+docs
+tests
+backend/tests
+ai/**/tests
+scripts/build_evaluation_suites.py
+scripts/run_baseline_suite.py
+scripts/benchmark_*.py
+scripts/replay_*.py
+scripts/compare_*.py
+scripts/tune_*.py
+scripts/train_*.py
+scripts/colab_*.py
+scripts/download_nli_model.py
+scripts/create_workspace_account.py
+
+# Model binaries are delivered at startup with checksum verification.
+model_artifacts/**/*.pt
+model_artifacts/**/*.pth
+model_artifacts/**/*.onnx
+model_artifacts/**/*.bin
+model_artifacts/**/*.safetensors
+model_artifacts/**/*.ckpt
+model_artifacts/**/.cache
+model_artifacts/**/checkpoint-*/

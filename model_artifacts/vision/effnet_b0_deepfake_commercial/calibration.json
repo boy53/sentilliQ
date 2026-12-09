@@ -2,10 +2,10 @@
   "model_id": "efficientnet-b0-deepfake-commercial",
   "split": "valid",
   "samples": 298,
-  "best_temperature": 0.5,
+  "best_temperature": 1.0,
   "nll_before": 0.002506,
-  "nll_after": 0.000107,
+  "nll_after": 0.002506,
   "ece_before": 0.002459,
-  "ece_after": 0.000106,
-  "calibrated_at": "2026-12-09T15:16:48.420809+00:00"
+  "ece_after": 0.002459,
+  "calibrated_at": "2026-12-09T16:55:37.446769+00:00"
 }

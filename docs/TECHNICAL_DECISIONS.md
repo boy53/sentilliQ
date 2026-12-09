@@ -61,7 +61,7 @@ This document records the foundational architectural decisions governing the **M
 ## ADR-005: Asynchronous Job Queue & HTTP Polling (`202 Accepted`) over Synchronous Requests
 
 - **Status**: Accepted
-- **Context**: Short video analysis (`≤ 60s`, `30` frames across OCR + face detection + deepfake scoring + NLP + Geo) takes `15–75 seconds`, exceeding standard HTTP proxy/browser timeouts (`30s`) and blocking FastAPI worker threads.
+- **Context**: Short video analysis (`≤ 300s` cap, `30` sampled frames across OCR + face detection + deepfake scoring + NLP + Geo) takes `15–75 seconds`, exceeding standard HTTP proxy/browser timeouts (`30s`) and blocking FastAPI worker threads.
 - **Decision**: `POST /api/v1/analyses` validates inputs synchronously, persists a `queued` job, dispatches execution to a background worker, and immediately returns `202 Accepted` with `job_id`. The React UI polls `GET /api/v1/analyses/{job_id}` every `1.5s` to display live stage progress.
 - **Alternatives Rejected**:
   - *Synchronous `POST` waiting for completion*: Triggers `504 Gateway Timeout` on cloud reverse proxies during video inference.

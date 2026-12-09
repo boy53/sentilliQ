@@ -452,9 +452,7 @@ def warm_up_services(settings: Settings) -> None:
     try:
         reranker = get_cross_encoder_reranker(settings)
         if reranker is not None and hasattr(reranker, "is_available") and reranker.is_available():
-            reranker.score_pairs(
-                [("Water boiling point", "Water boils at 100 degrees Celsius.")]
-            )
+            reranker.score_pairs([("Water boiling point", "Water boils at 100 degrees Celsius.")])
             steps.append(("verification_reranker", "warmed"))
     except Exception as exc:
         log.warning(

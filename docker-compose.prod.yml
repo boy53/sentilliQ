@@ -1,0 +1,79 @@
+# Production stack: docker compose -f docker-compose.prod.yml up -d --build
+# Stateless API + singleton feed worker share the same image; models load in the worker/API process.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-misinfo_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-misinfo_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      APP_ENV: production
+      # Interactive docs off by default in production (Settings also forces
+      # this when unset; keep explicit for clarity).
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-false}
+      WARMUP_ON_STARTUP: ${WARMUP_ON_STARTUP:-true}
+      # Only the bundled nginx may set X-Forwarded-For in this stack.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-misinfo_db}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost"]}
+      MODEL_REGISTRY_PATH: ./model_artifacts/registry.yaml
+      VERIFY_MODEL_CHECKSUMS_ON_STARTUP: ${VERIFY_MODEL_CHECKSUMS_ON_STARTUP:-true}
+      NLP_MODEL_HF_REPO: ${NLP_MODEL_HF_REPO:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      NLP_MODEL_WEIGHTS_URL: ${NLP_MODEL_WEIGHTS_URL:-}
+      MEDIA_STORAGE_DIR: /app/storage/media
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - media_data:/app/storage/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    command: ["sh", "-c", "PYTHONPATH=/app python -m app.workers.ingest_feeds"]
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-misinfo_db}
+      MODEL_REGISTRY_PATH: ./model_artifacts/registry.yaml
+      MEDIA_STORAGE_DIR: /app/storage/media
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  media_data:

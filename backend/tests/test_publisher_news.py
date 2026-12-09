@@ -1,10 +1,10 @@
 """Publisher extraction through the normal claim verification pipeline."""
 
 import httpx
-
 from app.services.news_scraper import PublisherNewsScraper
 from app.services.url_fetcher import UrlFetcherService
 from app.services.verification_service import EvidenceVerificationService
+
 from shared.contracts.verification import NewsCoverageArticle, NewsVerificationSourceResult
 
 

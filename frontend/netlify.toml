@@ -4,6 +4,20 @@
 
 [build.environment]
   NODE_VERSION = "24"
+  # REQUIRED for a live deployment: point the SPA at the deployed backend.
+  # Example: VITE_API_BASE_URL = "https://sentilliq-api.onrender.com/api/v1"
+  # Without it the app calls same-origin /api/v1, which this SPA fallback
+  # answers with index.html and the UI reports the backend as offline (503).
+
+# Security headers for every response (the API sets its own equivalents).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
 
 [[redirects]]
   from = "/*"

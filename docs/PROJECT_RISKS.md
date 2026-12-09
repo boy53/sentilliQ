@@ -6,7 +6,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `RISK-01` | NLP Shortcut Learning & Breaking-News Blindness | ML / NLP | M1 | High | High | **Critical** | Strip publisher/dateline leaks; merge long + short claim corpora; frame output as linguistic risk + disclaimer. |
 | `RISK-02` | Deepfake Generalization & Compression False Positives | ML / CV | M2 | High | High | **Critical** | Video-level train/test splits; heavy JPEG/resize augmentation; cross-dataset eval on Celeb-DF; neutral no-face handling. |
-| `RISK-03` | Video Latency Timeouts & Memory Exhaustion (OOM) | Systems / BE | M3, M2 | High | High | **Critical** | Async `202` jobs; cap video `≤ 60s` (`1 fps`, max `30` frames); singleton ONNX models under `6–8 GB` RAM. |
+| `RISK-03` | Video Latency Timeouts & Memory Exhaustion (OOM) | Systems / BE | M3, M2 | High | High | **Critical** | Async `202` jobs; cap video `≤ 300s` (`1 fps`, max `30` frames); singleton ONNX models under `6–8 GB` RAM. |
 | `RISK-04` | Noisy OCR & Social UI Chrome Corrupting NLP/Geo | Integration | M2, M1 | Medium | High | **High** | PaddleOCR `0.65` confidence filter, regex UI-chrome stripping, cross-frame fuzzy deduplication, `< 15` token guardrail. |
 | `RISK-05` | Toponym Ambiguity & Geocoder Rate Limiting | Geo / API | M1, M3 | Medium | Medium | **Medium** | PostgreSQL geocoding cache + offline `geonamescache` + co-occurring context disambiguation + `1 req/s` throttling. |
 | `RISK-06` | Out-of-Context ("Cheapfake") Media Passing Single-Mode Checks | Multimodal | M2, M1 | Medium | Medium | **Medium** | Add zero-shot CLIP image-text similarity check + explicit disclaimer that unedited photos can carry false captions. |
@@ -38,7 +38,7 @@
 ### `RISK-03`: Video Processing Bottlenecks, HTTP Timeouts & Memory Exhaustion
 - **Description**: Loading PaddleOCR, DeBERTa, RoBERTa, spaCy, CLIP, and EfficientNet concurrently can exceed `8–12 GB` RAM, while synchronous HTTP requests will time out (`504 Gateway Timeout`) during 30–60 second video processing.
 - **Mitigation**:
-  1. Cap videos at **`≤ 60 seconds` and `≤ 50 MB`**, sampling at **`1 fps` (max `24–30` frames)**.
+  1. Cap videos at **`≤ 300 seconds` and `≤ 50 MB`**, sampling at **`1 fps` (max `30` frames)**.
   2. Use async job processing (`202 Accepted` + polling) and singleton model loading at worker startup.
   3. Export transformer/CNN models to **ONNX Runtime (`onnxruntime`)** to shrink RAM footprint and speed up CPU inference.
 - **Contingency**: Cap video sampling to `0.5 fps` (max `15` keyframes) and run lightweight `en_core_web_sm` / `en_core_web_md` spaCy models if server RAM is constrained to `4 GB`.
@@ -98,7 +98,7 @@
 
 | Feature Area | Unbounded Risk | 14-Week Scoped Cap |
 | :--- | :--- | :--- |
-| **Short Video Analysis** | Processing full 30-fps HD videos causes multi-minute stalls and OOM crashes. | **Cap at `≤ 60s` and `≤ 50 MB`, sampled at `1 fps` (max `24–30` frames)**. |
+| **Short Video Analysis** | Processing full 30-fps HD videos causes multi-minute stalls and OOM crashes. | **Cap at `≤ 300s` and `≤ 50 MB`, sampled at `1 fps` (max `30` frames)**. |
 | **Media-Bias Detection** | Fine-grained 7-point bias + topic-specific stance detection lacks clean unified training data. | **3-class ideological slant (`Left`, `Center`, `Right`) + lexical subjectivity/loaded-language score**. |
 | **Image Manipulation Forensics** | Training pixel-accurate segmentation masks (e.g., TruFor/ManTraNet from scratch) is fragile on compressed memes. | **ELA heatmap + EXIF inspection + whole-image/crop tampering & synthetic classifier + face deepfake score**. |
 | **Geospatial Resolution** | Full-world street-address parsing with zero ambiguity is intractable without commercial GIS APIs. | **Country / State / City / Landmark (`GPE`/`LOC`/`FAC`) resolution via `spaCy` + context heuristics + cached OSM Nominatim**. |

@@ -39,6 +39,12 @@ nlp = [
     "protobuf>=4.25,<7.0",
     "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
+audio = [
+    "faster-whisper>=1.0.0,<2.0.0",
+]
+redis = [
+    "redis>=5.0.0,<6.0.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -67,6 +73,7 @@ testpaths = [
     "../ai/ocr/tests",
     "../ai/geolocation/tests",
     "../ai/fusion/tests",
+    "../ai/audio/tests",
 ]
 pythonpath = [".", ".."]
 asyncio_mode = "auto"

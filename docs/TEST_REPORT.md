@@ -125,7 +125,7 @@ Executed check pipeline (`scripts/check.ps1` — exited with code `0`):
 | All Pages (`/`, `/workspace`, `/analyze/text`, `/analyze/image`, `/analyze/video`, `/results/:id`, `/map`, `/history`, `/about`, `*`) | **PASS** | `App.test.tsx`, `pages.test.tsx`, `mapAndHistory.test.tsx`, `systemQa.test.tsx` |
 | Navigation & Routing | **PASS** | Primary sidebar links, `/workspace` redirect, active highlight, URL-synced `/results/:analysisId` and `/map?analysisId=`, `NotFoundPage` |
 | Responsive Layout | **PASS** | Mobile menu drawer open/close + Escape key, desktop collapse/expand toggle (`aria-expanded`), skip-to-main link (`DashboardLayout.tsx`, `Sidebar.tsx`) |
-| Upload Forms | **PASS** | Drag-and-drop + file picker, MIME/size/pixel-dimension (`16..8192` px) & duration (`<=60s`) validation, metadata preview, caption/context revalidation, upload progress (`onUploadProgress`) |
+| Upload Forms | **PASS** | Drag-and-drop + file picker, MIME/size/pixel-dimension (`16..8192` px) & duration (`<=300s`) validation, metadata preview, caption/context revalidation, upload progress (`onUploadProgress`) |
 | Loading States | **PASS** | `LoadingState`, `CardSkeleton`, `ProgressBar` determinate & indeterminate transitions, cancel (`AbortController`) mid-request |
 | Error Handling | **PASS** | Normalized client validation, `422` field issues, `503 DATABASE_ERROR` retry, `404 ANALYSIS_NOT_FOUND`, `504`/timeout recovery, network errors, React `ErrorBoundary` |
 

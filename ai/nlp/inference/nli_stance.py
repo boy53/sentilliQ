@@ -312,4 +312,3 @@ class CascadedNLIStanceClassifier:
             for idx, refined in zip(escalate_indices, strong_scores, strict=True):
                 fast_scores[idx] = refined
         return fast_scores
-

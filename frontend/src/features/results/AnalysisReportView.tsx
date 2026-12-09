@@ -1390,8 +1390,8 @@ export function AnalysisReportView({
                               Mention: {loc.surface_form} ·{" "}
                               {locationProvenanceLabel(loc.provenance)} ·{" "}
                               {loc.entity_type} · Check:{" "}
-                              {formatGeoProviderLabel(loc.provider)} · Confidence{" "}
-                              {formatScorePercent(loc.confidence)}
+                              {formatGeoProviderLabel(loc.provider)} ·
+                              Confidence {formatScorePercent(loc.confidence)}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">

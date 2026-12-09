@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     upload_chunk_size_bytes: int = Field(default=1024 * 1024, ge=4096)
     analyze_rate_limit_requests: int = Field(default=30, ge=1, le=10_000)
     analyze_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    # "memory" is correct for a single worker; use "redis" when running multiple
+    # replicas/workers so the per-IP limit is shared instead of multiplied.
+    rate_limit_backend: Literal["memory", "redis"] = "memory"
+    redis_url: str = "redis://localhost:6379/0"
 
     database_url: SecretStr | None = None
     postgres_user: str | None = None
@@ -105,6 +109,11 @@ class Settings(BaseSettings):
     nlp_model_weights_url: SecretStr | None = None
     auto_download_models: bool = False
     verify_model_checksums_on_startup: bool = True
+
+    audio_transcription_enabled: bool = True
+    audio_transcription_model: str = "base"
+    audio_transcription_timeout_seconds: float = Field(default=60.0, gt=0.0, le=300.0)
+    audio_transcription_download_root: str = "./model_artifacts/audio/whisper"
 
     geocoder_user_agent: str = "multimodal-misinfo-fyp/0.1.0"
     geocoder_rate_limit_seconds: float = Field(default=1.1, ge=0.0)
@@ -225,6 +234,11 @@ class Settings(BaseSettings):
                 "Wildcard '*' in cors_origins is not permitted when cors_allow_credentials is True."
             )
         if self.app_env == "production":
+            # Interactive API docs must not be publicly exposed by default in
+            # production. An explicit OPENAPI_ENABLED=true still wins (operator
+            # intent); the unset default is forced off here.
+            if "openapi_enabled" not in self.model_fields_set:
+                self.openapi_enabled = False
             if self.allow_private_url_targets:
                 raise ValueError("Private outbound URL targets are not permitted in production.")
             if "*" in self.cors_origins:

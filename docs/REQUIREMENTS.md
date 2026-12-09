@@ -19,7 +19,7 @@ Every requirement is scoped for a **4-person team over 14 weeks**:
 | :--- | :--- | :--- | :--- | :--- |
 | `FR-ING-01` | **Text Submission** | M3, M4 | `Must` | Accepts UTF-8 news text/claims between `50` and `10,000` characters; rejects empty/whitespace-only payloads with `422 Unprocessable Entity`. |
 | `FR-ING-02` | **Image, Meme & Screenshot Upload** | M3, M4 | `Must` | Accepts `.jpg`, `.jpeg`, `.png`, and `.webp` files up to `10 MB`; supports optional accompanying user caption/context text. |
-| `FR-ING-03` | **Short Video Upload** | M3, M4 | `Must` | Accepts `.mp4` and `.webm` files up to `50 MB` and duration `≤ 60 seconds`; rejects oversized or longer clips with a clear client & server error. |
+| `FR-ING-03` | **Short Video Upload** | M3, M4 | `Must` | Accepts `.mp4` and `.webm` files up to `50 MB` and duration `≤ 300 seconds`; rejects oversized or longer clips with a clear client & server error. |
 | `FR-ING-04` | **Magic-Byte & Media Validation** | M3 | `Must` | Server verifies true file signature (magic bytes) and video duration via `ffprobe` rather than trusting client extensions; stores files under sanitized UUID filenames. |
 | `FR-ING-05` | **Content-Hash Deduplication** | M3 | `Should` | Computes SHA-256 of normalized input (or file + caption); offers cached previous report lookup when an identical artifact was already analyzed. |
 
@@ -92,7 +92,7 @@ Every requirement is scoped for a **4-person team over 14 weeks**:
 | :--- | :--- | :--- | :--- |
 | `NFR-PERF-01` | **Text Analysis Latency** | `≤ 3 seconds` end-to-end (95th percentile) for text up to `10,000` chars. | Automated API benchmark script (`pytest` / `locust`) on target hardware. |
 | `NFR-PERF-02` | **Image / Meme / Screenshot Latency** | `≤ 8 seconds` (GPU) or `≤ 15 seconds` (ONNX CPU) end-to-end. | Timed integration run across 20 sample images/memes/screenshots. |
-| `NFR-PERF-03` | **Short Video Latency** | `≤ 35 seconds` (GPU) or `≤ 75 seconds` (CPU) for a `60s` clip (`1 fps`, max `30` frames) via async worker. | Timed integration run on `15s`, `30s`, and `60s` MP4 fixtures. |
+| `NFR-PERF-03` | **Short Video Latency** | `≤ 35 seconds` (GPU) or `≤ 75 seconds` (CPU) for a `60s` reference clip (`1 fps`, max `30` frames) via async worker; latency scales with sampled frames up to the `300s` cap. | Timed integration run on `15s`, `30s`, `60s`, and `300s` MP4 fixtures. |
 | `NFR-REL-01` | **Fault Isolation & Partial Resilience** | External geocoder timeouts, missing EXIF, zero faces, or `< 15` OCR tokens must degrade only the affected sub-module (`status: "partial"` or `"not_applicable"`); valid inputs achieve `≥ 99%` non-500 completion. | Fault-injection tests (network disabled for Nominatim, blank image, corrupted EXIF). |
 | `NFR-RES-01` | **Memory Footprint** | Total inference worker memory `≤ 6 GB` GPU VRAM (or `≤ 8 GB` system RAM in quantized/ONNX CPU mode) via singleton model registry loaded once at startup. | Container memory profiling (`docker stats`) under concurrent test requests. |
 | `NFR-SEC-01` | **Upload & Input Security** | Magic-byte inspection, UUID-renamed file storage outside web root, parameterized SQLAlchemy queries, CORS allowlist, and upload rate limiting. | Security checklist review and negative upload tests (spoofed `.exe` renamed to `.jpg`). |

@@ -11,7 +11,7 @@ Domain-isolated Optical Character Recognition package backed by **EasyOCR** (`CR
 ```mermaid
 flowchart LR
     IN["Media Input (Image / Meme / Screenshot / Video)"] --> VAL["Validation (Magic Bytes, Size/Dim/Duration Caps)"]
-    VAL -->|"Video <= 60s"| VID["Streaming 1 fps Keyframe Sampler (<= 30 frames)"]
+    VAL -->|"Video <= 300s"| VID["Streaming 1 fps Keyframe Sampler (<= 30 frames)"]
     VAL -->|"Still Image"| PREP["Modality-Aware Preprocessing & Quality Check"]
     VID --> PREP
     PREP --> OCR["EasyOCR Engine (Offline Cache + Language Config)"]

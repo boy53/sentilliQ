@@ -1,5 +1,6 @@
 """FastAPI application factory and ASGI entry point."""
 
+import asyncio
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +24,7 @@ from app.middleware import (  # noqa: E402
     AnalyzeRateLimitMiddleware,
     RequestIDMiddleware,
     UploadSizeLimitMiddleware,
+    build_rate_limit_backend,
 )
 
 OPENAPI_TAGS: list[dict[str, str]] = [
@@ -63,10 +65,16 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         },
     )
     reg_path = active_settings.resolve_repo_path(active_settings.model_registry_path)
-    if active_settings.auto_download_models:
+    # Hashing/downloading model weights is slow blocking I/O: always run it off
+    # the event loop. Downloads never happen implicitly in tests; checksum
+    # verification still runs when enabled (sha256_file caches digests per
+    # process, so repeated lifespans do not re-hash unchanged weights).
+    skip_startup_download = "pytest" in sys.modules or active_settings.app_env == "test"
+    if active_settings.auto_download_models and not skip_startup_download:
         from ai.base.fetch import ensure_registered_models
 
-        ensure_registered_models(
+        await asyncio.to_thread(
+            ensure_registered_models,
             reg_path,
             hf_repo_id=active_settings.nlp_model_hf_repo,
             hf_token=(
@@ -85,7 +93,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         from ai.base.fetch import verify_present_models
         from ai.base.registry import ModelRegistry
 
-        verify_present_models(ModelRegistry.load(reg_path))
+        await asyncio.to_thread(verify_present_models, ModelRegistry.load(reg_path))
 
     if active_settings.warmup_on_startup and "pytest" not in sys.modules:
         from threading import Thread
@@ -142,6 +150,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"{active_settings.api_v1_prefix}/auth/register",
         ),
         request_id_header=active_settings.request_id_header,
+        backend=build_rate_limit_backend(
+            backend=active_settings.rate_limit_backend,
+            max_requests=active_settings.analyze_rate_limit_requests,
+            window_seconds=active_settings.analyze_rate_limit_window_seconds,
+            redis_url=active_settings.redis_url,
+            logger=logger,
+        ),
     )
     application.add_middleware(
         CORSMiddleware,

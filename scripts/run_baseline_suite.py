@@ -7,12 +7,16 @@ import json
 import math
 import time
 from collections import Counter, defaultdict
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from app.core.config import Settings
+from app.dependencies.services import get_sentence_embedder, get_vision_service
+from app.services.event_clustering import cluster_events
+from app.services.rag_retrieval import classify_stance, tokenize_terms
 
-from dataclasses import asdict
 from ai.base.registry import ModelRegistry
 from ai.geolocation.evaluation.metrics import compute_geoparsing_metrics
 from ai.geolocation.inference.service import GeolocationService
@@ -36,11 +40,6 @@ from ai.ocr.evaluation.metrics import (
 )
 from ai.ocr.inference.service import OCRService
 from ai.vision.evaluation.metrics import classification_report as vis_classification_report
-from ai.vision.inference.service import VisionService
-from app.core.config import Settings
-from app.dependencies.services import get_sentence_embedder, get_vision_service
-from app.services.event_clustering import cluster_events
-from app.services.rag_retrieval import classify_stance, compute_bm25_scores, tokenize_terms
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BM_ROOT = REPO_ROOT / "datasets" / "benchmarks"
@@ -52,9 +51,20 @@ def eval_ir_suite() -> dict[str, Any]:
     settings = Settings()
     embedder = get_sentence_embedder(settings)
 
-    def _run_ir(corpus_path: Path, queries_path: Path, qrels_map: dict[str, set[str]], max_queries: int = 200) -> dict[str, Any]:
-        corpus = [json.loads(l) for l in corpus_path.read_text(encoding="utf-8").splitlines() if l.strip()]
-        queries = [json.loads(l) for l in queries_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    def _run_ir(
+        corpus_path: Path,
+        queries_path: Path,
+        qrels_map: dict[str, set[str]],
+        max_queries: int = 200,
+    ) -> dict[str, Any]:
+        corpus = [
+            json.loads(l) for l in corpus_path.read_text(encoding="utf-8").splitlines() if l.strip()
+        ]
+        queries = [
+            json.loads(l)
+            for l in queries_path.read_text(encoding="utf-8").splitlines()
+            if l.strip()
+        ]
         queries = [q for q in queries if q["query_id"] in qrels_map][:max_queries]
 
         doc_ids = [d["doc_id"] for d in corpus]
@@ -83,7 +93,9 @@ def eval_ir_suite() -> dict[str, Any]:
                 for di in postings[term]:
                     tf = tf_docs[di][term]
                     dl = len(tok_docs[di])
-                    scores[di] += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / max(1e-9, avgdl)))
+                    scores[di] += (
+                        idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / max(1e-9, avgdl)))
+                    )
             return scores
 
         # Cache dense embeddings for reproducible fast reruns
@@ -95,11 +107,24 @@ def eval_ir_suite() -> dict[str, Any]:
             q_vecs = npz["q_vecs"]
         else:
             print(f"    IR embedding {len(doc_texts)} docs + {len(queries)} queries...", flush=True)
-            d_vecs = np.asarray(embedder.embed_texts(doc_texts), dtype=np.float32) if embedder.is_available() else None
+            d_vecs = (
+                np.asarray(embedder.embed_texts(doc_texts), dtype=np.float32)
+                if embedder.is_available()
+                else None
+            )
             if d_vecs is not None:
                 norms = np.linalg.norm(d_vecs, axis=1, keepdims=True)
                 d_vecs = d_vecs / np.maximum(norms, 1e-8)
-            q_vecs = np.asarray(embedder.embed_texts([q["claim"] if "claim" in q else q["text"] for q in queries]), dtype=np.float32) if embedder.is_available() else None
+            q_vecs = (
+                np.asarray(
+                    embedder.embed_texts(
+                        [q["claim"] if "claim" in q else q["text"] for q in queries]
+                    ),
+                    dtype=np.float32,
+                )
+                if embedder.is_available()
+                else None
+            )
             if q_vecs is not None:
                 qnorms = np.linalg.norm(q_vecs, axis=1, keepdims=True)
                 q_vecs = q_vecs / np.maximum(qnorms, 1e-8)
@@ -124,11 +149,22 @@ def eval_ir_suite() -> dict[str, Any]:
                     ranked_idx = np.argsort(-sims)[:10].tolist()
                 else:
                     bm25 = bm25_all[qi]
-                    bm_rank = {idx: rank for rank, idx in enumerate(sorted(range(n_docs), key=lambda i: bm25[i], reverse=True)[:60], 1)}
+                    bm_rank = {
+                        idx: rank
+                        for rank, idx in enumerate(
+                            sorted(range(n_docs), key=lambda i: bm25[i], reverse=True)[:60], 1
+                        )
+                    }
                     sims = d_vecs @ q_vecs[qi]
-                    dn_rank = {idx: rank for rank, idx in enumerate(np.argsort(-sims)[:60].tolist(), 1)}
+                    dn_rank = {
+                        idx: rank for rank, idx in enumerate(np.argsort(-sims)[:60].tolist(), 1)
+                    }
                     cand_ids = set(bm_rank) | set(dn_rank)
-                    rrf = {idx: (1.0 / (60 + bm_rank[idx]) if idx in bm_rank else 0.0) + (1.0 / (60 + dn_rank[idx]) if idx in dn_rank else 0.0) for idx in cand_ids}
+                    rrf = {
+                        idx: (1.0 / (60 + bm_rank[idx]) if idx in bm_rank else 0.0)
+                        + (1.0 / (60 + dn_rank[idx]) if idx in dn_rank else 0.0)
+                        for idx in cand_ids
+                    }
                     ranked_idx = sorted(cand_ids, key=lambda i: rrf[i], reverse=True)[:10]
 
                 top10 = [doc_ids[i] for i in ranked_idx]
@@ -158,11 +194,22 @@ def eval_ir_suite() -> dict[str, Any]:
 
     out: dict[str, Any] = {}
     av_dir = BM_ROOT / "averitec_splits"
-    av_q_raw = [json.loads(l) for l in (av_dir / "averitec_ir_queries.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    av_q_raw = [
+        json.loads(l)
+        for l in (av_dir / "averitec_ir_queries.jsonl").read_text(encoding="utf-8").splitlines()
+        if l.strip()
+    ]
     av_held = [q for q in av_q_raw if q["split"] == "heldout"]
     av_qrels = {q["query_id"]: set(q["gold_doc_ids"]) for q in av_held}
-    (OUT_DIR / "_tmp_av_held_q.jsonl").write_text("\n".join(json.dumps(q) for q in av_held) + "\n", encoding="utf-8")
-    out["averitec_ir_heldout"] = _run_ir(av_dir / "averitec_ir_corpus.jsonl", OUT_DIR / "_tmp_av_held_q.jsonl", av_qrels, max_queries=285)
+    (OUT_DIR / "_tmp_av_held_q.jsonl").write_text(
+        "\n".join(json.dumps(q) for q in av_held) + "\n", encoding="utf-8"
+    )
+    out["averitec_ir_heldout"] = _run_ir(
+        av_dir / "averitec_ir_corpus.jsonl",
+        OUT_DIR / "_tmp_av_held_q.jsonl",
+        av_qrels,
+        max_queries=285,
+    )
 
     sf_dir = BM_ROOT / "retrieval_scifact"
     if (sf_dir / "corpus.jsonl").is_file() and (sf_dir / "test_qrels.jsonl").is_file():
@@ -172,16 +219,26 @@ def eval_ir_suite() -> dict[str, Any]:
                 r = json.loads(l)
                 if r["score"] > 0:
                     sf_qrels[r["query_id"]].add(r["doc_id"])
-        out["scifact_test"] = _run_ir(sf_dir / "corpus.jsonl", sf_dir / "queries.jsonl", sf_qrels, max_queries=300)
+        out["scifact_test"] = _run_ir(
+            sf_dir / "corpus.jsonl", sf_dir / "queries.jsonl", sf_qrels, max_queries=300
+        )
     return out
 
 
 def eval_nli_stress() -> dict[str, Any]:
     """Benchmark heuristic classify_stance vs baseline NLI (nli-deberta-v3-xsmall) on NLI stress test."""
-    rows = [json.loads(l) for l in (BM_ROOT / "nli_stress/nli_stress_test.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = [
+        json.loads(l)
+        for l in (BM_ROOT / "nli_stress/nli_stress_test.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if l.strip()
+    ]
     labels = ["corroborating", "contradicting", "related"]
 
-    nli = TransformersNLIStanceClassifier(model_dir=REPO_ROOT / "model_artifacts/nlp/nli-stance-verifier", device="cpu", batch_size=16)
+    nli = TransformersNLIStanceClassifier(
+        model_dir=REPO_ROOT / "model_artifacts/nlp/nli-stance-verifier", device="cpu", batch_size=16
+    )
     t0 = time.perf_counter()
     nli_preds = nli.predict_stance_batch([(r["passage"], r["claim"]) for r in rows])
     nli_ms = ((time.perf_counter() - t0) * 1000.0) / max(1, len(rows))
@@ -189,7 +246,10 @@ def eval_nli_stress() -> dict[str, Any]:
     heur_preds = [classify_stance(r["claim"], r["passage"], source_type="news") for r in rows]
 
     out: dict[str, Any] = {"total": len(rows), "xsmall_ms_per_pair": round(nli_ms, 2)}
-    for name, pred_list in [("heuristic_classify_stance", heur_preds), ("nli_deberta_v3_xsmall", [p.stance for p in nli_preds])]:
+    for name, pred_list in [
+        ("heuristic_classify_stance", heur_preds),
+        ("nli_deberta_v3_xsmall", [p.stance for p in nli_preds]),
+    ]:
         yt = [labels.index(r["gold_stance"]) for r in rows]
         yp = [labels.index(p) for p in pred_list]
         rep = classification_report(yt, yp, labels)
@@ -230,11 +290,20 @@ def _clustering_metrics(gold_ids: list[str], pred_groups: list[int | None]) -> d
     for i, (g, c) in enumerate(zip(gold_ids, assigned)):
         g_map[g].add(i)
         c_map[c].add(i)
-    b3_p = sum(len(g_map[g] & c_map[c]) / len(c_map[c]) for g, c in zip(gold_ids, assigned)) / len(gold_ids)
-    b3_r = sum(len(g_map[g] & c_map[c]) / len(g_map[g]) for g, c in zip(gold_ids, assigned)) / len(gold_ids)
+    b3_p = sum(len(g_map[g] & c_map[c]) / len(c_map[c]) for g, c in zip(gold_ids, assigned)) / len(
+        gold_ids
+    )
+    b3_r = sum(len(g_map[g] & c_map[c]) / len(g_map[g]) for g, c in zip(gold_ids, assigned)) / len(
+        gold_ids
+    )
     b3_f1 = (2 * b3_p * b3_r / (b3_p + b3_r)) if (b3_p + b3_r) else 0.0
 
-    neg_pairs = sum(1 for i in range(len(gold_ids)) for j in range(i + 1, len(gold_ids)) if gold_ids[i] != gold_ids[j])
+    neg_pairs = sum(
+        1
+        for i in range(len(gold_ids))
+        for j in range(i + 1, len(gold_ids))
+        if gold_ids[i] != gold_ids[j]
+    )
     pos_pairs = tp + fn
     return {
         "pairwise_precision": round(p_prec, 4),
@@ -272,8 +341,14 @@ def eval_nlp_liar2() -> dict[str, Any]:
         rows = list(csv.DictReader(f, delimiter="\t"))
     texts = [r["text"] for r in rows]
     out: dict[str, Any] = {"samples": len(rows)}
-    for ckpt in ("tinybert-4l-credibility-v2", "tinybert-4l-credibility-v2-2", "tinybert-4l-liar-binary"):
-        clf = load_sequence_classifier(REPO_ROOT / "model_artifacts/nlp" / ckpt, device="cpu", batch_size=64)
+    for ckpt in (
+        "tinybert-4l-credibility-v2",
+        "tinybert-4l-credibility-v2-2",
+        "tinybert-4l-liar-binary",
+    ):
+        clf = load_sequence_classifier(
+            REPO_ROOT / "model_artifacts/nlp" / ckpt, device="cpu", batch_size=64
+        )
         probs = clf.predict_proba(texts)
         yt = [clf.card.labels.index(r["label"]) for r in rows]
         yp = [0 if p[0] >= p[1] else 1 for p in probs]
@@ -284,7 +359,10 @@ def eval_nlp_liar2() -> dict[str, Any]:
             "temperature": clf.card.temperature,
             "accuracy": rep["accuracy"],
             "macro_f1": rep["macro_f1"],
-            "roc_auc": binary_roc_auc([1 if r["label"] == "fake" else 0 for r in rows], [p[clf.card.labels.index("fake")] for p in probs]),
+            "roc_auc": binary_roc_auc(
+                [1 if r["label"] == "fake" else 0 for r in rows],
+                [p[clf.card.labels.index("fake")] for p in probs],
+            ),
             "ece": expected_calibration_error(yt, probs),
             "mce": maximum_calibration_error(yt, probs),
             "brier": brier_score(yt, probs),
@@ -295,7 +373,9 @@ def eval_nlp_liar2() -> dict[str, Any]:
     return out
 
 
-def maximum_calibration_error(y_true: list[int], probs: list[list[float]], n_bins: int = 10) -> float:
+def maximum_calibration_error(
+    y_true: list[int], probs: list[list[float]], n_bins: int = 10
+) -> float:
     bins: list[list[tuple[float, int]]] = [[] for _ in range(n_bins)]
     for yt, pr in zip(y_true, probs):
         pred = int(max(range(len(pr)), key=lambda i: pr[i]))
@@ -303,7 +383,10 @@ def maximum_calibration_error(y_true: list[int], probs: list[list[float]], n_bin
         idx = min(n_bins - 1, int(conf * n_bins))
         bins[idx].append((conf, 1 if pred == yt else 0))
     return round(
-        max((abs(sum(a for _, a in b) / len(b) - sum(c for c, _ in b) / len(b)) for b in bins if b), default=0.0),
+        max(
+            (abs(sum(a for _, a in b) / len(b) - sum(c for c, _ in b) / len(b)) for b in bins if b),
+            default=0.0,
+        ),
         6,
     )
 
@@ -317,7 +400,9 @@ def eval_geolocation() -> dict[str, Any]:
 
     out: dict[str, Any] = {}
     for split in ("dev", "heldout"):
-        docs = json.loads((BM_ROOT / "geolocation" / f"geo_{split}.json").read_text(encoding="utf-8"))
+        docs = json.loads(
+            (BM_ROOT / "geolocation" / f"geo_{split}.json").read_text(encoding="utf-8")
+        )
         pred_coords: list[tuple[float, float] | None] = []
         gold_coords: list[tuple[float, float]] = []
         country_ok = 0
@@ -344,9 +429,11 @@ def eval_geolocation() -> dict[str, Any]:
                 gold_coords.append((exp["lat"], exp["lon"]))
                 match = next(
                     (
-                        l for l in res.locations
+                        l
+                        for l in res.locations
                         if exp["name"].lower() in l.resolved_name.lower()
-                        or geodesic_distance_km(l.latitude, l.longitude, exp["lat"], exp["lon"]) <= 150.0
+                        or geodesic_distance_km(l.latitude, l.longitude, exp["lat"], exp["lon"])
+                        <= 150.0
                     ),
                     res.locations[0] if res.locations else None,
                 )
@@ -360,8 +447,12 @@ def eval_geolocation() -> dict[str, Any]:
         out[split] = {
             **geo_m,
             "country_accuracy": round(country_ok / country_total, 4) if country_total else 1.0,
-            "ambiguous_refusal_rate": round(refusal_ok / refusal_total, 4) if refusal_total else None,
-            "exif_conflict_recall": (round(exif_conflict_hits / exif_conflict_total, 4) if exif_conflict_total else None),
+            "ambiguous_refusal_rate": round(refusal_ok / refusal_total, 4)
+            if refusal_total
+            else None,
+            "exif_conflict_recall": (
+                round(exif_conflict_hits / exif_conflict_total, 4) if exif_conflict_total else None
+            ),
         }
     return out
 
@@ -411,7 +502,9 @@ def eval_vision() -> dict[str, Any]:
 
     # 1. AI-generated / manipulation eval (cifake_mit, ai_gen_apache)
     for ds_name in ("cifake_mit", "ai_gen_apache"):
-        items = json.loads((BM_ROOT / "vision_multimodal" / ds_name / "manifest.json").read_text(encoding="utf-8"))
+        items = json.loads(
+            (BM_ROOT / "vision_multimodal" / ds_name / "manifest.json").read_text(encoding="utf-8")
+        )
         yt, yp, scores = [], [], []
         qf_yt, qf_yp, qf_scores = [], [], []
         for idx, it in enumerate(items):
@@ -419,19 +512,29 @@ def eval_vision() -> dict[str, Any]:
                 print(f"    vision [{ds_name}] {idx}/{len(items)}", flush=True)
             vr = vis.analyze(REPO_ROOT / it["image_path"])
             y = 1 if it["polarity"] == "manipulated" else 0
-            p = vr.manipulation.manipulation_score if (vr.manipulation and vr.manipulation.manipulation_score is not None) else 0.5
+            p = (
+                vr.manipulation.manipulation_score
+                if (vr.manipulation and vr.manipulation.manipulation_score is not None)
+                else 0.5
+            )
             yt.append(y)
             scores.append(float(p))
             yp.append(1 if p >= 0.5 else 0)
             if it.get("qf70_path"):
                 vrq = vis.analyze(REPO_ROOT / it["qf70_path"])
-                pq = vrq.manipulation.manipulation_score if (vrq.manipulation and vrq.manipulation.manipulation_score is not None) else 0.5
+                pq = (
+                    vrq.manipulation.manipulation_score
+                    if (vrq.manipulation and vrq.manipulation.manipulation_score is not None)
+                    else 0.5
+                )
                 qf_yt.append(y)
                 qf_scores.append(float(pq))
                 qf_yp.append(1 if pq >= 0.5 else 0)
         rep = vis_classification_report(yt, yp, ("authentic", "manipulated"))
         probs = [[1.0 - s, s] for s in scores]
-        qf_rep = vis_classification_report(qf_yt, qf_yp, ("authentic", "manipulated")) if qf_yt else {}
+        qf_rep = (
+            vis_classification_report(qf_yt, qf_yp, ("authentic", "manipulated")) if qf_yt else {}
+        )
         out[ds_name] = {
             "samples": len(yt),
             "accuracy": rep["accuracy"],
@@ -444,7 +547,11 @@ def eval_vision() -> dict[str, Any]:
         }
 
     # 2. Deepfake faces eval (vit_deepfake_baseline + YuNet + dinov2 comparison)
-    df_items = json.loads((BM_ROOT / "vision_multimodal" / "deepfake_faces" / "manifest.json").read_text(encoding="utf-8"))
+    df_items = json.loads(
+        (BM_ROOT / "vision_multimodal" / "deepfake_faces" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
     yt_df, yp_df, scores_df = [], [], []
     det_yt, det_yp, det_scores = [], [], []
     manip_on_df_scores, manip_on_df_yp = [], []
@@ -454,7 +561,12 @@ def eval_vision() -> dict[str, Any]:
             print(f"    vision [deepfake_faces] {idx}/{len(df_items)}", flush=True)
         vr = vis.analyze(REPO_ROOT / it["image_path"])
         y = 1 if it["polarity"] == "deepfake" else 0
-        has_face = bool(vr.deepfake and vr.deepfake.faces_detected and vr.deepfake.faces_detected > 0 and vr.deepfake.deepfake_score is not None)
+        has_face = bool(
+            vr.deepfake
+            and vr.deepfake.faces_detected
+            and vr.deepfake.faces_detected > 0
+            and vr.deepfake.deepfake_score is not None
+        )
         if has_face:
             faces_detected += 1
             det_p = float(vr.deepfake.deepfake_score)  # type: ignore[union-attr]
@@ -465,7 +577,11 @@ def eval_vision() -> dict[str, Any]:
         yt_df.append(y)
         scores_df.append(p)
         yp_df.append(1 if p >= 0.5 else 0)
-        mp = float(vr.manipulation.manipulation_score) if (vr.manipulation and vr.manipulation.manipulation_score is not None) else 0.5
+        mp = (
+            float(vr.manipulation.manipulation_score)
+            if (vr.manipulation and vr.manipulation.manipulation_score is not None)
+            else 0.5
+        )
         manip_on_df_scores.append(mp)
         manip_on_df_yp.append(1 if mp >= 0.5 else 0)
     rep_df = vis_classification_report(yt_df, yp_df, ("authentic", "deepfake"))
@@ -479,14 +595,22 @@ def eval_vision() -> dict[str, Any]:
         "accuracy_faces_only": rep_det.get("accuracy"),
         "macro_f1_faces_only": rep_det.get("macro_f1"),
         "roc_auc_faces_only": binary_roc_auc(det_yt, det_scores) if det_yt else None,
-        "ece_faces_only": expected_calibration_error(det_yt, [[1.0 - s, s] for s in det_scores]) if det_yt else None,
+        "ece_faces_only": expected_calibration_error(det_yt, [[1.0 - s, s] for s in det_scores])
+        if det_yt
+        else None,
         "dinov2_on_deepfake_acc": rep_manip_df["accuracy"],
         "dinov2_on_deepfake_auc": binary_roc_auc(yt_df, manip_on_df_scores),
     }
 
     # 3. Benign distortion false-positive audit (all authentic images!)
-    ben_items = json.loads((BM_ROOT / "vision_multimodal" / "benign_distortions" / "manifest.json").read_text(encoding="utf-8"))
-    fpr_by_cond: dict[str, dict[str, int]] = defaultdict(lambda: {"manip_fp": 0, "df_fp": 0, "overall_fp": 0, "n": 0})
+    ben_items = json.loads(
+        (BM_ROOT / "vision_multimodal" / "benign_distortions" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    fpr_by_cond: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"manip_fp": 0, "df_fp": 0, "overall_fp": 0, "n": 0}
+    )
     for it in ben_items:
         vr = vis.analyze(REPO_ROOT / it["image_path"])
         c = it["condition"]
@@ -534,7 +658,10 @@ def main() -> None:
         print(f"Running baseline [{name}]...", flush=True)
         res = fn()
         summary[name] = {"elapsed_s": round(time.perf_counter() - t0, 2), **res}
-        print(f"  done [{name}] in {summary[name]['elapsed_s']}s: {json.dumps(summary[name])[:220]}", flush=True)
+        print(
+            f"  done [{name}] in {summary[name]['elapsed_s']}s: {json.dumps(summary[name])[:220]}",
+            flush=True,
+        )
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     print(f"Wrote {summary_path}")

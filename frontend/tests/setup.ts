@@ -1,5 +1,11 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/dom";
 import { afterEach, beforeEach } from "vitest";
+
+// Pages are lazy-loaded (React.lazy route chunks); on slow disks/CI the chunk
+// can take well over the 1s default async-util timeout to mount, which made
+// workflow tests flake with "unable to find element" after route splits.
+configure({ asyncUtilTimeout: 15_000 });
 
 function installMatchMediaMock() {
   Object.defineProperty(window, "matchMedia", {

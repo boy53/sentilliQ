@@ -29,9 +29,7 @@ _MONTH_DAY = re.compile(
     rf"(?P<intl>\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{_MONTH})\.?))\b",
     re.IGNORECASE,
 )
-_CAP_PHRASE = re.compile(
-    r"\b([A-Z][a-z]{1,24}(?:\s+(?:of|and|for|the|[A-Z][a-z]{1,24})){1,5})\b"
-)
+_CAP_PHRASE = re.compile(r"\b([A-Z][a-z]{1,24}(?:\s+(?:of|and|for|the|[A-Z][a-z]{1,24})){1,5})\b")
 
 # Combined distance at or below this value means two stories describe one event.
 _GROUP_DISTANCE = 0.46
@@ -179,9 +177,7 @@ def _extract_event_phrase_initialisms(text: str) -> set[str]:
     scrubbed = _MONTH_DAY.sub(" ", scrubbed)
     acronyms: set[str] = set()
     for match in _CAP_PHRASE.finditer(scrubbed):
-        words = [
-            w for w in match.group(1).split() if w.lower() not in {"of", "and", "for", "the"}
-        ]
+        words = [w for w in match.group(1).split() if w.lower() not in {"of", "and", "for", "the"}]
         if len(words) >= 2:
             acronym = "".join(w[0].lower() for w in words if w[0].isupper())
             if 2 <= len(acronym) <= 6:
@@ -400,7 +396,12 @@ def _assign_groups(
     groups: dict[str, int] = {}
     coherence: dict[int, float] = {}
     next_group = 1
-    for bucket in sorted((bucket for bucket in buckets if len(bucket) >= 2), key=min):
+    # Order buckets by their content keys (not input positions) so identical
+    # evidence sets yield stable event numbers across re-runs and workers.
+    for bucket in sorted(
+        (bucket for bucket in buckets if len(bucket) >= 2),
+        key=lambda group: min(document_keys[indices[pos]] for pos in group),
+    ):
         for pos in bucket:
             groups[document_keys[indices[pos]]] = next_group
         pair_sims = [

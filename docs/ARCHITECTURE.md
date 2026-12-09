@@ -163,7 +163,7 @@ multimodal-misinformation-system/
 │           └── tune_weights.py          # Threshold tuning on multimodal validation fixtures
 │
 ├── shared/                              # [All Members] Zero-Dependency Contracts & Protocols
-│   ├── constants.py                     # Caps (60s video, 50MB, 1fps, 15-token floor, risk tiers)
+│   ├── constants.py                     # Caps (300s video, 50MB, 1fps, 15-token floor, risk tiers)
 │   ├── exceptions.py                    # Typed domain exceptions (ValidationError, InferenceTimeout)
 │   ├── contracts/                       # Pydantic v2 schemas (auto-exported to OpenAPI)
 │   │   ├── common.py                    # ModuleStatus enum, RiskTier enum, ErrorDetail
@@ -302,4 +302,4 @@ flowchart LR
 ```
 
 - **Local Development**: Member 4 runs `frontend/` with Vite hot-reload (`USE_MOCK_AI=true` in Docker backend or MSW in browser). Members 1–3 run `docker-compose.dev.yml` with local volumes mounted for instant reload.
-- **Cloud Production**: `docker-compose.prod.yml` splits the stateless `api` container (fast HTTP response, low RAM) from the `worker` container (singleton ONNX models loaded in `4–8 GB` RAM) built from the exact same `backend.Dockerfile`, ensuring API responsiveness never degrades during heavy 60s video inference.
+- **Cloud Production**: `docker-compose.prod.yml` splits the stateless `api` container (fast HTTP response, low RAM) from the `worker` container (singleton ONNX models loaded in `4–8 GB` RAM) built from the exact same `backend.Dockerfile`, ensuring API responsiveness never degrades during heavy 300s video inference.

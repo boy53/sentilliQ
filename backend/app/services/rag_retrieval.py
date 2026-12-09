@@ -2067,13 +2067,10 @@ def rerank_evidence_passages(
                             claim_raw_words = set(re.findall(r"[a-z]+", claim_text.lower()))
                             doc_raw_words = set(re.findall(r"[a-z]+", doc_low))
                             negated_false = any(guard in doc_low for guard in _NEGATED_FALSE_GUARDS)
-                            explicit_neg = (
-                                not negated_false
-                                and (
-                                    _headline_declares_false(cand.title)
-                                    or any(cue in doc_low for cue in _REFUTATION_CUES)
-                                    or _has_antonym_conflict(claim_raw_words, doc_raw_words)
-                                )
+                            explicit_neg = not negated_false and (
+                                _headline_declares_false(cand.title)
+                                or any(cue in doc_low for cue in _REFUTATION_CUES)
+                                or _has_antonym_conflict(claim_raw_words, doc_raw_words)
                             )
                             ent = float(getattr(nli_score, "entailment", 0.0))
                             con = float(getattr(nli_score, "contradiction", 0.0))
@@ -2310,9 +2307,7 @@ def compute_calibrated_verification_confidence(
     target_stance: NewsStanceHint = (
         "contradicting" if overall_verdict == "refuted" else "corroborating"
     )
-    confirming = [
-        p for p in passages if p.stance == target_stance and p.relevance_score >= 0.42
-    ]
+    confirming = [p for p in passages if p.stance == target_stance and p.relevance_score >= 0.42]
     if not confirming:
         return None
 

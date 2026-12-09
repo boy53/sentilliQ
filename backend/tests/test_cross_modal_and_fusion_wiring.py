@@ -109,6 +109,32 @@ def test_cross_modal_detects_exif_conflict_and_abstains_on_short_watermark() -> 
     assert no_conflict is None
 
 
+def test_cross_modal_text_path_abstains_without_ocr_and_flags_geo_conflict() -> None:
+    no_signal = compute_cross_modal_consistency(
+        primary_text=(
+            "Municipal officials confirmed the water treatment plant resumed "
+            "normal operations after the weekend power outage."
+        ),
+        ocr_res=None,
+        geo_res=_make_geo(conflict=False),
+        sentence_embedder=None,
+    )
+    assert no_signal is None
+
+    geo_only = compute_cross_modal_consistency(
+        primary_text=(
+            "Municipal officials confirmed the water treatment plant resumed "
+            "normal operations after the weekend power outage."
+        ),
+        ocr_res=None,
+        geo_res=_make_geo(conflict=True),
+        sentence_embedder=None,
+    )
+    assert geo_only is not None
+    assert geo_only.mismatch_suspected is True
+    assert geo_only.similarity_score == 0.18
+
+
 def test_cross_modal_rewards_aligned_content_and_preserves_merge_contract() -> None:
     aligned = compute_cross_modal_consistency(
         primary_text="Severe storm floods roads across Karachi port district on Friday.",

@@ -6,13 +6,27 @@ services:
     healthCheckPath: /api/v1/health/live
     buildCommand: >-
       python -m pip install --upgrade pip &&
-      python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu './backend[nlp]'
-    startCommand: cd backend && PYTHONPATH=.. python ../scripts/fetch_models.py --strict && alembic upgrade head && PYTHONPATH=.. uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log
+      python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu './backend[nlp,redis]'
+    # fetch_models runs WITHOUT --strict: weights that are not yet hosted
+    # (NLP_MODEL_HF_REPO unset) degrade that module to unavailable_model
+    # instead of crash-looping the whole API. Alembic must still succeed.
+    # --proxy-headers + forwarded-allow-ips=* : Render terminates TLS at its
+    # own proxy, which is the only ingress; this makes the per-IP rate
+    # limiter see the real client IP instead of the proxy IP.
+    startCommand: cd backend && PYTHONPATH=.. python ../scripts/fetch_models.py && alembic upgrade head && PYTHONPATH=.. uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=* --no-access-log
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.0
+      - key: PYTHONUNBUFFERED
+        value: "1"
       - key: APP_ENV
         value: production
+      - key: OPENAPI_ENABLED
+        value: "false"
+      - key: LOG_FORMAT
+        value: json
+      - key: WARMUP_ON_STARTUP
+        value: "true"
       - key: CORS_ORIGINS
         value: '["https://sentilliq.netlify.app"]'
       - key: MODEL_REGISTRY_PATH
@@ -32,6 +46,8 @@ services:
 
 databases:
   - name: sentilliq-db
-    plan: free
+    # Free Postgres expires after 30 days and has no reliable backups; use a
+    # persistent paid plan for production data.
+    plan: starter
     databaseName: misinfo_db
     user: postgres

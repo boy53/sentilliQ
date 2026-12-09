@@ -25,7 +25,7 @@ Different submission types activate different combinations of the analytical pip
 | **Standard Image** | Conditional (if text overlay exists) | Active (if caption or OCR ≥ 15 tokens) | Active (ELA + EXIF + Synthetic/Tamper) | Active if human face detected | Active (vs. caption/OCR) | Active (`user_text` + `ocr_text` + EXIF GPS) |
 | **Meme** | Active (Stylized/multi-region text) | Active (on cleaned OCR + caption) | Active (Tamper / Synthetic check) | Active if human face detected | Active (Meme image vs. text) | Active (`ocr_text` + `user_text`) |
 | **Social Screenshot** | Active (UI-chrome filtered) | Active (on extracted post body) | Active (Metadata + Tamper check) | Active if human face detected | Active (if embedded media exists) | Active (`ocr_text` + `user_text`) |
-| **Short Video (≤ 60s)** | Active (1 fps keyframes + fuzzy dedup) | Active (on deduplicated OCR + caption) | Active (Keyframe synthetic/tamper check) | Active (Per-frame face crop + temporal score) | Active (Representative frames vs. text) | Active (`ocr_text` + `user_text`) |
+| **Short Video (≤ 300s)** | Active (1 fps keyframes + fuzzy dedup) | Active (on deduplicated OCR + caption) | Active (Keyframe synthetic/tamper check) | Active (Per-frame face crop + temporal score) | Active (Representative frames vs. text) | Active (`ocr_text` + `user_text`) |
 
 ---
 
@@ -134,7 +134,7 @@ sequenceDiagram
 To guarantee a production-grade, well-evaluated delivery within **14 weeks**, the following scope boundaries apply from Day 1:
 
 - **Language Scope**: **English-only** text and OCR processing.
-- **Video Constraints**: Short clips capped at **≤ 60 seconds** and **≤ 50 MB**, analyzed via **1 fps keyframe sampling (max 24–30 frames)** rather than full temporal 3D-CNN video streams or audio/lip-sync deepfake modeling.
+- **Video Constraints**: Short clips capped at **≤ 300 seconds** and **≤ 50 MB**, analyzed via **1 fps keyframe sampling (max 30 frames)** rather than full temporal 3D-CNN video streams or audio/lip-sync deepfake modeling.
 - **Submission Mechanism**: Direct text paste and local file upload (images, memes, screenshots, short videos). Brittle live scraping of anti-bot social platforms (X, Instagram, TikTok, Facebook) is excluded.
 - **Truth Framing**: Claims are scored using **linguistic credibility patterns, media-bias framing, visual manipulation forensics, and cross-modal consistency**—not presented as automated real-time breaking-news fact verification.
 - **Geolocation Scope**: Location extraction relies on **NER geoparsing (text + OCR) and EXIF GPS metadata**, not GeoGuessr-style pixel-only landmark/terrain prediction.

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ai.audio.transcription import AudioTranscriptionResult, is_predictive, transcribe_video_audio
 from ai.nlp.preprocessing.text import count_alphabetic_tokens, normalize_text
 from app.core.config import Settings
 from app.core.exceptions import (
@@ -180,6 +181,14 @@ def _fallback_ocr(exc: Exception, *, frames_sampled: int = 0) -> OCRResult:
     )
 
 
+def _fallback_audio(exc: Exception) -> AudioTranscriptionResult:
+    return AudioTranscriptionResult(
+        status=ModuleStatus.FAILURE,
+        text=None,
+        summary=f"Audio transcription failed: {type(exc).__name__}.",
+    )
+
+
 def _fallback_geo(exc: Exception) -> GeolocationResult:
     return GeolocationResult(
         status=ModuleStatus.FAILURE,
@@ -207,18 +216,12 @@ def _merge_verification_findings(
     """Attach retrieved-evidence findings without changing the forensic assessment."""
     findings = list(build_verification_key_findings(verification))
     if fusion_res.overall_risk_score is not None:
-        if (
-            verification.overall_verdict == "supported"
-            and fusion_res.overall_risk_score >= 0.70
-        ):
+        if verification.overall_verdict == "supported" and fusion_res.overall_risk_score >= 0.70:
             findings.append(
                 "Cross-check note: stylistic/forensic indicators scored elevated risk while "
                 "external evidence supported the claim; verify primary citations."
             )
-        elif (
-            verification.overall_verdict == "refuted"
-            and fusion_res.overall_risk_score < 0.40
-        ):
+        elif verification.overall_verdict == "refuted" and fusion_res.overall_risk_score < 0.40:
             findings.append(
                 "Cross-check note: surface phrasing appeared formal, yet retrieved external "
                 "sources contradict the factual claim."
@@ -658,12 +661,18 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
 
+        cross_modal_res = compute_cross_modal_consistency(
+            primary_text=cleaned_text,
+            ocr_res=None,
+            geo_res=geo_res,
+            sentence_embedder=self._sentence_embedder,
+        )
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
             vision=None,
             ocr=None,
             geolocation=geo_res,
-            cross_modal=None,
+            cross_modal=cross_modal_res,
             ocr_text_analyzed_by_nlp=False,
         )
         fusion_res = _merge_verification_findings(fusion_res, verification_res)
@@ -1118,7 +1127,7 @@ class AnalysisOrchestrator:
                 )
 
             frame_count = len(bundle.frames)
-            pool = ThreadPoolExecutor(max_workers=2)
+            pool = ThreadPoolExecutor(max_workers=3)
             vis_future = pool.submit(
                 self._vision.analyze,
                 staged_path,
@@ -1134,6 +1143,14 @@ class AnalysisOrchestrator:
                 declared_mime_type=declared_mime,
                 shared_frames=bundle.frames,
             )
+            audio_future = pool.submit(
+                transcribe_video_audio,
+                staged_path,
+                enabled=self._settings.audio_transcription_enabled,
+                model_size=self._settings.audio_transcription_model,
+                download_root=self._settings.audio_transcription_download_root,
+                timeout_seconds=self._settings.audio_transcription_timeout_seconds,
+            )
             stage_deadline = time.perf_counter() + mod_timeout
             try:
                 vision_res = _await_future(
@@ -1145,6 +1162,11 @@ class AnalysisOrchestrator:
                     ocr_future,
                     timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
                     on_failure=lambda exc: _fallback_ocr(exc, frames_sampled=frame_count),
+                )
+                audio_res = _await_future(
+                    audio_future,
+                    timeout_seconds=max(0.005, stage_deadline - time.perf_counter()),
+                    on_failure=_fallback_audio,
                 )
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
@@ -1159,9 +1181,20 @@ class AnalysisOrchestrator:
             )
 
         forwarded_ocr = select_forwardable_ocr_text(ocr_res)
+        transcript = audio_res.text if is_predictive(audio_res) else None
+        if transcript:
+            logger.info(
+                "Video audio transcript forwarded to NLP.",
+                extra={
+                    "analysis_id": str(analysis_id),
+                    "transcript_chars": len(transcript),
+                    "audio_status": audio_res.status.value,
+                },
+            )
+        media_text = " ".join(p for p in (forwarded_ocr, transcript) if p).strip() or None
         _raise_if_cancelled(cancel_event)
         nlp_res = _run_with_timeout(
-            lambda: self._nlp.analyze(user_text=cleaned_caption, ocr_text=forwarded_ocr),
+            lambda: self._nlp.analyze(user_text=cleaned_caption, ocr_text=media_text),
             timeout_seconds=mod_timeout,
             on_failure=_fallback_nlp,
         )
@@ -1172,14 +1205,14 @@ class AnalysisOrchestrator:
             lambda: self._geo.analyze(
                 entities=passed_entities,
                 user_text=cleaned_caption,
-                ocr_text=forwarded_ocr,
+                ocr_text=media_text,
                 exif_gps=None,
             ),
             timeout_seconds=mod_timeout,
             on_failure=_fallback_geo,
         )
         _raise_if_cancelled(cancel_event)
-        combined_text = " ".join(p for p in (cleaned_caption, forwarded_ocr) if p).strip() or None
+        combined_text = " ".join(p for p in (cleaned_caption, media_text) if p).strip() or None
         verification_res = self._run_verification_safely(
             text=combined_text,
             entities=passed_entities,
