@@ -71,11 +71,11 @@ const VERDICT_CONFIG: Record<
   EvidenceVerdict,
   { label: string; variant: BadgeVariant }
 > = {
-  supported: { label: "REAL", variant: "success" },
+  supported: { label: "Corroborated", variant: "success" },
   partially_supported: { label: "Partially supported", variant: "info" },
   contested: { label: "Contested evidence", variant: "warning" },
-  refuted: { label: "FAKE", variant: "danger" },
-  unverified: { label: "UNCERTAIN", variant: "neutral" },
+  refuted: { label: "Contradicted / Refuted", variant: "danger" },
+  unverified: { label: "Unverified externally", variant: "neutral" },
 };
 
 const CLAIM_STATUS_CONFIG: Record<
@@ -101,7 +101,6 @@ const CLUSTER_STANCE_CONFIG: Record<
 const SOURCE_TYPE_LABELS: Record<EvidenceSourceType, string> = {
   fact_check: "Fact-check",
   wikipedia: "Wikipedia",
-  reference: "Primary source",
   news: "News",
 };
 
@@ -283,12 +282,10 @@ export function VerificationEvidenceSection({
             <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
                 <Globe className="h-4 w-4 text-accent" aria-hidden="true" />
-                {urlExtraction.page_kind === "webpage"
-                  ? "Fetched webpage"
-                  : "Fetched webpage article"}
+                Fetched webpage article
               </CardTitle>
               <CardDescription>
-                Extracted text and images from the submitted URL.
+                Extracted prose and raster imagery from the submitted URL.
               </CardDescription>
             </div>
             <Badge variant="outline">{urlExtraction.content_type}</Badge>

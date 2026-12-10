@@ -78,7 +78,6 @@ const NLP_VERDICT_LABELS: Record<NLPVerdict, string> = {
 
 const MODALITY_LABELS: Record<ModalityName, string> = {
   nlp: "NLP",
-  verification: "External evidence",
   vision: "Vision",
   ocr: "OCR",
   geolocation: "Geolocation",
@@ -86,7 +85,6 @@ const MODALITY_LABELS: Record<ModalityName, string> = {
 };
 
 const WEIGHT_TONES: Record<ModalityName, ModalityWeightSegment["tone"]> = {
-  verification: "cobalt",
   nlp: "teal",
   vision: "sky",
   ocr: "amber",
@@ -400,9 +398,6 @@ export function AnalysisReportView({
   } | null>(null);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const { results, final_result: finalResult } = response;
-  const evidenceVerdict = results.verification?.overall_verdict;
-  const decisiveEvidence =
-    evidenceVerdict === "supported" || evidenceVerdict === "refuted";
   const credibilityScore =
     finalResult?.overall_risk_score !== null &&
     finalResult?.overall_risk_score !== undefined
@@ -559,11 +554,7 @@ export function AnalysisReportView({
               {response.cached && <Badge variant="info">Cached</Badge>}
             </div>
             <h3 className="font-display text-xl font-medium tracking-tight text-ink">
-              {evidenceVerdict === "supported"
-                ? "REAL"
-                : evidenceVerdict === "refuted"
-                  ? "FAKE"
-                  : resolveOverallAssessment(finalResult, response.status)}
+              {resolveOverallAssessment(finalResult, response.status)}
             </h3>
           </div>
           <RiskTierBadge tier={finalResult?.risk_tier ?? null} />
@@ -662,16 +653,8 @@ export function AnalysisReportView({
 
             <div className="flex justify-center md:px-2">
               <ConfidenceGauge
-                value={
-                  decisiveEvidence
-                    ? (results.verification?.evidence_confidence ?? null)
-                    : (finalResult?.confidence ?? null)
-                }
-                label={
-                  decisiveEvidence
-                    ? "Evidence confidence"
-                    : "Overall confidence"
-                }
+                value={finalResult?.confidence ?? null}
+                label="Overall confidence"
               />
             </div>
           </div>

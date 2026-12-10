@@ -8,7 +8,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from contextlib import AbstractContextManager
 from pathlib import Path
 from threading import Event
-from typing import Never, TypeVar
+from typing import TypeVar
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -38,8 +38,6 @@ from app.repositories import (
 from app.schemas.analysis import (
     AnalysisResponse,
     AnalysisResults,
-    FactVerifyRequest,
-    FactVerifyResponse,
     TextAnalysisCreateRequest,
     UrlAnalysisCreateRequest,
 )
@@ -69,16 +67,14 @@ from app.utils.uploads import (
     sanitize_upload_filename,
 )
 from shared.constants import MAX_TEXT_CHARS, MIN_NLP_ALPHA_TOKENS, MIN_TEXT_CHARS
-from shared.contracts.base import confidence_to_level
 from shared.contracts.enums import (
     AnalysisStatus,
     InputType,
     ModalityName,
     ModuleStatus,
     PipelineStage,
-    RiskTier,
 )
-from shared.contracts.fusion import FusionResult, ModalityContribution
+from shared.contracts.fusion import FusionResult
 from shared.contracts.geolocation import GeolocationResult
 from shared.contracts.nlp import NamedEntity, NLPResult
 from shared.contracts.ocr import OCRResult
@@ -126,10 +122,6 @@ def _make_failure_error(exc: Exception) -> ErrorDetail:
         message=f"Module execution failed ({type(exc).__name__}).",
         retryable=True,
     )
-
-
-def _raise(exc: Exception) -> Never:
-    raise exc
 
 
 def _run_with_timeout(
@@ -206,14 +198,9 @@ def _fallback_geo(exc: Exception) -> GeolocationResult:
 
 
 def _fallback_verification(exc: Exception) -> EvidenceVerificationResult:
-    reason = (
-        "External evidence verification timed out."
-        if isinstance(exc, TimeoutError)
-        else f"Verification check failed ({type(exc).__name__})."
-    )
+    reason = f"Verification check failed ({type(exc).__name__})."
     return EvidenceVerificationResult(
         status="partial",
-        verdict="UNCERTAIN",
         status_reason=reason,
         processing_ms=0,
         fact_check=FactCheckSourceResult(status="error", status_reason=reason),
@@ -656,23 +643,22 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
         passed_entities = nlp_res.entities if nlp_res.sub_models else None
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            geo_future = pool.submit(
-                _run_with_timeout,
-                lambda: self._geo.analyze(
-                    entities=passed_entities,
-                    user_text=cleaned_text,
-                    ocr_text=None,
-                    exif_gps=None,
-                ),
-                timeout_seconds=mod_timeout,
-                on_failure=_fallback_geo,
-            )
-            verification_res = self._run_verification_safely(
-                text=cleaned_text,
+        geo_res = _run_with_timeout(
+            lambda: self._geo.analyze(
                 entities=passed_entities,
-            )
-            geo_res = geo_future.result()
+                user_text=cleaned_text,
+                ocr_text=None,
+                exif_gps=None,
+            ),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_geo,
+        )
+        _raise_if_cancelled(cancel_event)
+
+        verification_res = self._run_verification_safely(
+            text=cleaned_text,
+            entities=passed_entities,
+        )
         _raise_if_cancelled(cancel_event)
 
         fusion_res = self._fusion.fuse(
@@ -1426,121 +1412,6 @@ class AnalysisOrchestrator:
         finally:
             cancel_event.set()
 
-    def _save_verification_report(
-        self,
-        *,
-        claim: str,
-        source_context: str | None,
-        verification: EvidenceVerificationResult,
-        elapsed_ms: int,
-    ) -> AnalysisResponse:
-        confidence = verification.evidence_confidence
-        verdict = verification.overall_verdict
-        summary = (
-            verification.grounded_summary
-            or verification.status_reason
-            or ("External evidence was insufficient for a decisive assessment.")
-        )
-        if confidence is not None and verdict in {"supported", "refuted"}:
-            refuted = verdict == "refuted"
-            risk_score = confidence if refuted else 1.0 - confidence
-            fusion = FusionResult(
-                status=ModuleStatus.SUCCESS,
-                overall_risk_score=risk_score,
-                risk_tier=RiskTier.HIGH if refuted else RiskTier.LOW,
-                confidence=confidence,
-                confidence_level=confidence_to_level(confidence),
-                summary=summary,
-                contributions=[
-                    ModalityContribution(
-                        modality=ModalityName.VERIFICATION,
-                        module_status=ModuleStatus.SUCCESS,
-                        included_in_score=True,
-                        raw_risk_score=risk_score,
-                        base_weight=1.0,
-                        normalized_weight=1.0,
-                        rationale="Direct stance strength and publisher corroboration.",
-                    )
-                ],
-                evaluated_modalities=[ModalityName.VERIFICATION],
-            )
-        else:
-            fusion = FusionResult(
-                status=ModuleStatus.MISSING_RESULTS,
-                risk_tier=RiskTier.INCONCLUSIVE,
-                summary=summary,
-            )
-        status = (
-            AnalysisStatus.COMPLETED
-            if verification.status == "completed"
-            else AnalysisStatus.PARTIAL
-        )
-        with self._open_session() as db:
-            repo = AnalysisRepository(db)
-            row = repo.create(
-                input_type=InputType.TEXT,
-                input_text=claim,
-                title_or_snippet=claim[:300],
-                source_context=source_context,
-            )
-            completed_at = max(utc_now(), row.created_at)
-            response = AnalysisResponse(
-                analysis_id=row.id,
-                input_type=InputType.TEXT,
-                status=status,
-                results=AnalysisResults(verification=verification),
-                final_result=fusion,
-                created_at=row.created_at,
-                completed_at=completed_at,
-                processing_ms=elapsed_ms,
-            )
-            repo.mark_completed(
-                row.id,
-                status=status,
-                overall_risk_score=fusion.overall_risk_score,
-                risk_tier=fusion.risk_tier,
-                confidence=fusion.confidence,
-                confidence_level=fusion.confidence_level,
-                fusion_payload=fusion.model_dump(mode="json"),
-                report_payload=response.model_dump(mode="json"),
-                processing_ms=elapsed_ms,
-                completed_at=completed_at,
-            )
-        return response
-
-    async def verify_fact(self, request: FactVerifyRequest) -> FactVerifyResponse:
-        reject_null_bytes(request.claim, field_name="claim")
-        reject_null_bytes(request.title, field_name="title")
-        claim = request.claim.strip()
-        if len(claim) < 10 or count_alphabetic_tokens(normalize_text(claim)) < 3:
-            raise TextLengthValidationError(
-                error_code=ErrorCode.TEXT_TOO_SHORT,
-                message="Enter at least 10 characters and 3 alphabetic words to verify.",
-            )
-        source_context = normalize_source_context(request.source_context)
-        started = time.perf_counter()
-        try:
-            verification = await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._verification.verify,
-                    text=claim,
-                    title=request.title,
-                    skip_cache=request.skip_cache,
-                    include_title_as_claim=False,
-                ),
-                timeout=self._settings.verification_timeout_seconds + 10.0,
-            )
-        except TimeoutError as exc:
-            verification = _fallback_verification(exc)
-        analysis = await asyncio.to_thread(
-            self._save_verification_report,
-            claim=claim,
-            source_context=source_context,
-            verification=verification,
-            elapsed_ms=max(0, int((time.perf_counter() - started) * 1000)),
-        )
-        return FactVerifyResponse(claim=claim, verification=verification, analysis=analysis)
-
     async def analyze_text(self, request: TextAnalysisCreateRequest) -> AnalysisResponse:
         """Execute text workflow off the event loop with configured request timeout."""
         return await self._execute_with_timeout(
@@ -1604,52 +1475,6 @@ class AnalysisOrchestrator:
             skip_cache=skip_cache,
         )
 
-    def _save_url_fetch_timeout(
-        self, url: str, source_context: str | None, elapsed_ms: int
-    ) -> AnalysisResponse:
-        error = ErrorDetail(
-            code=ErrorCode.INFERENCE_TIMEOUT,
-            message="URL fetching timed out before the webpage could be extracted.",
-            retryable=True,
-        )
-        fusion = FusionResult(
-            status=ModuleStatus.MISSING_RESULTS,
-            risk_tier=RiskTier.INCONCLUSIVE,
-            summary=error.message,
-        )
-        with self._open_session() as db:
-            repo = AnalysisRepository(db)
-            row = repo.create(
-                input_type=InputType.URL,
-                source_context=source_context or url[:500],
-                title_or_snippet=url[:300],
-            )
-            completed_at = max(utc_now(), row.created_at)
-            response = AnalysisResponse(
-                analysis_id=row.id,
-                input_type=InputType.URL,
-                status=AnalysisStatus.PARTIAL,
-                results=AnalysisResults(),
-                final_result=fusion,
-                created_at=row.created_at,
-                completed_at=completed_at,
-                processing_ms=elapsed_ms,
-                error=error,
-            )
-            repo.mark_completed(
-                row.id,
-                status=AnalysisStatus.PARTIAL,
-                overall_risk_score=None,
-                risk_tier=RiskTier.INCONCLUSIVE,
-                confidence=None,
-                confidence_level=None,
-                fusion_payload=fusion.model_dump(mode="json"),
-                report_payload=response.model_dump(mode="json"),
-                processing_ms=elapsed_ms,
-                completed_at=completed_at,
-            )
-        return response
-
     def _execute_url_sync(
         self,
         request: UrlAnalysisCreateRequest,
@@ -1658,50 +1483,30 @@ class AnalysisOrchestrator:
         cancel_event: Event | None = None,
     ) -> AnalysisResponse:
         started = time.perf_counter()
-        stage_budget = min(55.0, self._settings.url_analysis_timeout_seconds) * 0.30
         if request.input_type != InputType.URL:
             raise InvalidInputTypeError(
                 message=f"Expected input_type 'url', received '{request.input_type.value}'."
             )
 
         cleaned_source_context = normalize_source_context(request.source_context)
-        normalized_url = request.url.strip()
-        try:
-            normalized_url = _run_with_timeout(
-                lambda: validate_and_normalize_url(
-                    request.url,
-                    allow_private_targets=self._url_fetcher._allow_private_targets,
-                    resolver=self._url_fetcher._resolver,
-                ),
-                timeout_seconds=stage_budget,
-                on_failure=_raise,
+        normalized_url = validate_and_normalize_url(
+            request.url,
+            allow_private_targets=self._url_fetcher._allow_private_targets,
+            resolver=self._url_fetcher._resolver,
+        )
+        content_sha256 = compute_submission_sha256(
+            input_type=InputType.URL,
+            text=normalized_url,
+        )
+        if not request.skip_cache:
+            cached_resp = self._lookup_cached_response(
+                content_sha256=content_sha256,
+                input_type=InputType.URL,
             )
-            content_sha256 = compute_submission_sha256(
-                input_type=InputType.URL, text=normalized_url
-            )
-            if not request.skip_cache:
-                cached_resp = self._lookup_cached_response(
-                    content_sha256=content_sha256,
-                    input_type=InputType.URL,
-                )
-                extraction = cached_resp.results.url_extraction if cached_resp else None
-                if cached_resp is not None and extraction and extraction.page_kind is not None:
-                    return cached_resp
+            if cached_resp is not None:
+                return cached_resp
 
-            fetched = _run_with_timeout(
-                lambda: self._url_fetcher.fetch(normalized_url),
-                timeout_seconds=max(0.0, stage_budget - (time.perf_counter() - started)),
-                on_failure=_raise,
-            )
-        except (TimeoutError, AppError) as exc:
-            if isinstance(exc, AppError) and exc.error_code != ErrorCode.INFERENCE_TIMEOUT:
-                raise
-            _raise_if_cancelled(cancel_event)
-            return self._save_url_fetch_timeout(
-                normalized_url,
-                cleaned_source_context,
-                max(0, int((time.perf_counter() - started) * 1000)),
-            )
+        fetched = self._url_fetcher.fetch(normalized_url)
         _raise_if_cancelled(cancel_event)
 
         analysis_id = uuid4()
@@ -1749,7 +1554,7 @@ class AnalysisOrchestrator:
                 progress_percent=25 if hero is not None else 35,
             )
 
-        mod_timeout = min(self._settings.module_timeout_seconds, stage_budget)
+        mod_timeout = self._settings.module_timeout_seconds
         ela_storage_key: str | None = None
         if hero is not None:
             vision_res, ocr_res, ela_storage_key = self._run_image_vision_and_ocr(
@@ -1787,43 +1592,33 @@ class AnalysisOrchestrator:
 
         forwarded_ocr = select_forwardable_ocr_text(ocr_res) if hero is not None else None
         _raise_if_cancelled(cancel_event)
-        workers = ThreadPoolExecutor(max_workers=3)
-        deadline = time.perf_counter() + mod_timeout
-        try:
-            nlp_future = workers.submit(
-                self._nlp.analyze, user_text=fetched.extracted_text, ocr_text=forwarded_ocr
-            )
-            geo_future = workers.submit(
-                self._geo.analyze,
-                user_text=fetched.extracted_text,
-                ocr_text=forwarded_ocr,
-                exif_gps=vision_res.exif.gps if vision_res.exif else None,
-            )
-            verification_future = workers.submit(
-                self._run_verification_safely,
-                text=fetched.extracted_text,
-                title=fetched.page_title,
-                source_url=fetched.final_url,
-            )
-            nlp_res = _await_future(
-                nlp_future,
-                timeout_seconds=max(0.0, deadline - time.perf_counter()),
-                on_failure=_fallback_nlp,
-            )
-            geo_res = _await_future(
-                geo_future,
-                timeout_seconds=max(0.0, deadline - time.perf_counter()),
-                on_failure=_fallback_geo,
-            )
-            verification_res = _await_future(
-                verification_future,
-                timeout_seconds=max(0.0, deadline - time.perf_counter()),
-                on_failure=_fallback_verification,
-            )
-        finally:
-            workers.shutdown(wait=False, cancel_futures=True)
+        nlp_res = _run_with_timeout(
+            lambda: self._nlp.analyze(user_text=fetched.extracted_text, ocr_text=forwarded_ocr),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_nlp,
+        )
         _raise_if_cancelled(cancel_event)
         ocr_in_nlp = bool(forwarded_ocr and nlp_res.status in _PREDICTIVE_STATUSES)
+        exif_gps = vision_res.exif.gps if (vision_res.exif and vision_res.exif.gps) else None
+        passed_entities = nlp_res.entities if nlp_res.sub_models else None
+        geo_res = _run_with_timeout(
+            lambda: self._geo.analyze(
+                entities=passed_entities,
+                user_text=fetched.extracted_text,
+                ocr_text=forwarded_ocr,
+                exif_gps=exif_gps,
+            ),
+            timeout_seconds=mod_timeout,
+            on_failure=_fallback_geo,
+        )
+        _raise_if_cancelled(cancel_event)
+        verification_res = self._run_verification_safely(
+            text=fetched.extracted_text,
+            title=fetched.page_title,
+            entities=passed_entities,
+            source_url=fetched.final_url,
+        )
+        _raise_if_cancelled(cancel_event)
 
         url_primary_text = " ".join(
             part for part in (fetched.page_title, fetched.extracted_text[:500]) if part
@@ -1843,6 +1638,14 @@ class AnalysisOrchestrator:
         )
         fusion_res = _merge_verification_findings(fusion_res, verification_res)
         _raise_if_cancelled(cancel_event)
+        self._raise_if_total_inference_failure(
+            analysis_id=analysis_id,
+            input_type=InputType.URL,
+            started=started,
+            nlp_res=nlp_res,
+            vision_res=vision_res,
+            fusion_overall_risk_score=fusion_res.overall_risk_score,
+        )
         elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
         completed_at = max(utc_now(), created_at)
         final_status = _determine_analysis_status(
@@ -1853,27 +1656,15 @@ class AnalysisOrchestrator:
             fusion_status=fusion_res.status,
         )
 
-        if fetched.image_fetch_timed_out or verification_res.status == "partial":
-            final_status = AnalysisStatus.PARTIAL
-        image_error = (
-            ErrorDetail(
-                code=ErrorCode.INFERENCE_TIMEOUT,
-                message="Page image retrieval timed out. The extracted text was analyzed.",
-                retryable=True,
-            )
-            if fetched.image_fetch_timed_out
-            else None
-        )
         url_summary = UrlExtractionSummary(
             submitted_url=fetched.submitted_url,
             final_url=fetched.final_url,
             page_title=fetched.page_title,
             content_type=fetched.content_type,
-            page_kind=fetched.page_kind,
             content_length_bytes=fetched.content_length_bytes,
             extracted_text_chars=fetched.extracted_text_chars,
             images_found=fetched.images_found,
-            images_analyzed=vision_res.sampled_frame_count,
+            images_analyzed=1 if hero is not None else 0,
             primary_image_url=hero.source_url if hero is not None else None,
         )
         response = AnalysisResponse(
@@ -1894,7 +1685,7 @@ class AnalysisOrchestrator:
             processing_ms=elapsed_ms,
             cached=False,
             content_sha256=content_sha256,
-            error=image_error,
+            error=None,
         )
 
         with self._open_session() as db:
@@ -1948,7 +1739,7 @@ class AnalysisOrchestrator:
         """Execute URL fetch and multimodal workflow off the event loop with timeout."""
         return await self._execute_with_timeout(
             label="URL",
-            timeout_seconds=min(55.0, self._settings.url_analysis_timeout_seconds),
+            timeout_seconds=self._settings.url_analysis_timeout_seconds,
             tracked_id=[],
             cancel_event=Event(),
             worker=self._execute_url_sync,
