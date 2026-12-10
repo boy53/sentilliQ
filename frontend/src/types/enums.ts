@@ -92,6 +92,7 @@ export type GeocoderProvider = (typeof GEOCODER_PROVIDERS)[number];
 
 export const MODALITY_NAMES = [
   "nlp",
+  "verification",
   "vision",
   "ocr",
   "geolocation",

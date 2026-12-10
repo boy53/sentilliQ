@@ -42,6 +42,15 @@ from shared.contracts.vision import (
 from shared.interfaces.vision_service import SampledFrame
 
 
+def _is_flat_graphic(rgb_array: np.ndarray) -> bool:
+    """Detect near-solid graphics using two dominant quantized colors."""
+    step = max(1, min(rgb_array.shape[:2]) // 128)
+    pixels = rgb_array[::step, ::step].astype(np.uint16) >> 4
+    palette = (pixels[..., 0] << 8) | (pixels[..., 1] << 4) | pixels[..., 2]
+    counts = np.bincount(palette.ravel(), minlength=4096)
+    return bool(np.partition(counts, -2)[-2:].sum() >= 0.96 * palette.size)
+
+
 class VisionService:
     """Complete Computer Vision forensics service implementing VisionServiceProtocol."""
 
@@ -300,6 +309,13 @@ class VisionService:
         if self._manip is None:
             unavailable_roles.append(self.config.manipulation_role)
             manip_pred = ManipulationPrediction(status=ModuleStatus.UNAVAILABLE_MODEL)
+        elif (
+            not is_video
+            and self._manip.card.base_model == "Tamarillo/ai-image-forensics-guard-tiny"
+            and _is_flat_graphic(frames[0].rgb_array)
+        ):
+            warnings.append("Whole-image photo forensics skipped for a flat graphic.")
+            manip_pred = ManipulationPrediction(status=ModuleStatus.MISSING_RESULTS)
         else:
             try:
                 m_start = time.perf_counter()
@@ -347,6 +363,11 @@ class VisionService:
                     boxes = self._face_detector.detect(frame.rgb_array)
                     start_idx = len(all_crops)
                     for box in boxes:
+                        if (
+                            self._deepfake.card.model_id == "vit-deepfake-vs-real-baseline"
+                            and min(box.width, box.height) < 64
+                        ):
+                            continue
                         crop = crop_face_with_margin(
                             frame.rgb_array,
                             box,

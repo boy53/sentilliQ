@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     text_analysis_timeout_seconds: float = Field(default=90.0, gt=0.0, le=300.0)
     image_analysis_timeout_seconds: float = Field(default=120.0, gt=0.0, le=300.0)
     video_analysis_timeout_seconds: float = Field(default=180.0, gt=0.0, le=600.0)
-    url_analysis_timeout_seconds: float = Field(default=120.0, gt=0.0, le=300.0)
+    url_analysis_timeout_seconds: float = Field(default=55.0, gt=0.0, le=300.0)
     module_timeout_seconds: float = Field(default=75.0, gt=0.0, le=300.0)
     warmup_on_startup: bool = Field(default=False)
 

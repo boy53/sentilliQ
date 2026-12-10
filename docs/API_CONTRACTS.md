@@ -86,7 +86,7 @@ Every AI module (`NLPResult`, `VisionResult`, `OCRResult`, `GeolocationResult`, 
 - **`LocationEntityType`**: `GPE` | `LOC` | `FAC` | `EXIF_GPS`
 - **`LocationProvenance`**: `user_text` | `ocr_text` | `exif_gps`
 - **`GeocoderProvider`**: `postgres_cache` | `geonamescache` | `nominatim` | `exif_metadata` | `unresolved`
-- **`ModalityName`**: `nlp` | `vision` | `ocr` | `geolocation` | `cross_modal`
+- **`ModalityName`**: `nlp` | `verification` | `vision` | `ocr` | `geolocation` | `cross_modal`
 
 ---
 
