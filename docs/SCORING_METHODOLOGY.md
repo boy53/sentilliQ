@@ -11,7 +11,8 @@ Each active modality `i` supplies a compatibility-aligned risk score `s_i in [0,
 1. **NLP (`NLPResult`)**: `s_nlp = nlp.credibility.risk_score` (higher = higher misinformation linguistic risk). Ideological `nlp.bias` (`left`, `center`, `right`) is surfaced purely as framing context in `key_findings` and **never alters `s_nlp`**.
 2. **Vision (`VisionResult`)**: `s_vision = vision.visual_risk_score` (higher = stronger manipulation/deepfake indicator).
 3. **OCR-Related (`15%` experimental budget)**:
-   - If `CrossModalConsistency` is predictive (`similarity_score` in `[0, 1]`), `s_cm = 1.0 - similarity_score` contributes under the `ocr_weight` budget.
+   - A cross-modal mismatch with sufficient confidence contributes `s_cm = 1.0 - similarity_score` under the `ocr_weight` budget. Confidence combines OCR confidence with the strength of the observed match or mismatch.
+   - Text agreement and low-confidence mismatches appear in the report for context. EXIF location conflicts appear in the geolocation findings and can flag an assessment for review.
    - Otherwise, if `NLP` is predictive (`success` or `low_confidence`) and analyzed `ocr.cleaned_text`, **`OCR` is excluded (`included_in_score=False`, `normalized_weight=0.0`)** to prevent double-counting the same text.
    - Only when `NLP` could *not* score the text (`unavailable_model`, `insufficient_input`, `failure`, `None`, or `ocr_text_analyzed_by_nlp=False`) does `compute_standalone_ocr_overlay_signal` compute a bounded `[0.05, 0.95]` structural overlay/EXIF-discrepancy indicator.
 

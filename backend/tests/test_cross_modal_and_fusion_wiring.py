@@ -1,8 +1,11 @@
 """Unit tests for cross-modal consistency and conflict-aware verification key findings."""
 
+import pytest
 from app.services.analysis_orchestrator import _merge_verification_findings
 from app.services.cross_modal import compute_cross_modal_consistency
 
+from ai.fusion.inference.service import FusionService
+from ai.fusion.tests.conftest import make_nlp_result
 from shared.contracts.common import ModelMetadata
 from shared.contracts.enums import (
     GeocoderProvider,
@@ -24,10 +27,10 @@ from shared.contracts.verification import (
 )
 
 
-def _make_ocr(text: str, status: ModuleStatus = ModuleStatus.SUCCESS) -> OCRResult:
+def _make_ocr(text: str, *, confidence: float = 0.90) -> OCRResult:
     return OCRResult(
-        status=status,
-        confidence=0.90 if status == ModuleStatus.SUCCESS else None,
+        status=ModuleStatus.LOW_CONFIDENCE if confidence < 0.50 else ModuleStatus.SUCCESS,
+        confidence=confidence,
         raw_text=text,
         cleaned_text=text,
         alphabetic_token_count=len(text.split()),
@@ -80,7 +83,6 @@ def test_cross_modal_detects_date_conflict_and_disjoint_topic() -> None:
     res = compute_cross_modal_consistency(
         primary_text="Karachi commuter rail bridge reopened on April 12, 2024.",
         ocr_res=_make_ocr("Karachi commuter rail bridge reopened on April 12, 2020."),
-        geo_res=_make_geo(conflict=False),
         sentence_embedder=_StubEmbedder([[1.0, 0.0], [0.95, 0.05]]),
     )
     assert res is not None
@@ -89,62 +91,71 @@ def test_cross_modal_detects_date_conflict_and_disjoint_topic() -> None:
     assert "conflicting event dates" in (res.summary or "")
 
 
-def test_cross_modal_detects_exif_conflict_and_abstains_on_short_watermark() -> None:
-    geo_res = compute_cross_modal_consistency(
-        primary_text="Flooding blocked main highway in Karachi today.",
-        ocr_res=_make_ocr("Dawn News", status=ModuleStatus.MISSING_RESULTS),
-        geo_res=_make_geo(conflict=True),
-        sentence_embedder=None,
-    )
-    assert geo_res is not None
-    assert geo_res.mismatch_suspected is True
-    assert geo_res.similarity_score == 0.18
-
-    no_conflict = compute_cross_modal_consistency(
+def test_geo_conflict_remains_a_finding_without_a_synthetic_similarity_score() -> None:
+    cross_modal = compute_cross_modal_consistency(
         primary_text="Flooding blocked main highway in Karachi today.",
         ocr_res=_make_ocr("Dawn News"),
-        geo_res=_make_geo(conflict=False),
-        sentence_embedder=None,
     )
-    assert no_conflict is None
+    assert cross_modal is None
 
-
-def test_cross_modal_text_path_abstains_without_ocr_and_flags_geo_conflict() -> None:
-    no_signal = compute_cross_modal_consistency(
-        primary_text=(
-            "Municipal officials confirmed the water treatment plant resumed "
-            "normal operations after the weekend power outage."
-        ),
-        ocr_res=None,
-        geo_res=_make_geo(conflict=False),
-        sentence_embedder=None,
+    result = FusionService().fuse(
+        nlp=make_nlp_result(risk_score=0.25),
+        geolocation=_make_geo(conflict=True),
+        cross_modal=cross_modal,
     )
-    assert no_signal is None
+    assert result.overall_risk_score == 0.25
+    assert result.assessment_label == "needs_verification"
+    assert "EXIF conflict detected." in result.key_findings
 
-    geo_only = compute_cross_modal_consistency(
-        primary_text=(
-            "Municipal officials confirmed the water treatment plant resumed "
-            "normal operations after the weekend power outage."
-        ),
-        ocr_res=None,
-        geo_res=_make_geo(conflict=True),
-        sentence_embedder=None,
+
+def test_cross_modal_does_not_treat_unrelated_dates_as_an_event_conflict() -> None:
+    result = compute_cross_modal_consistency(
+        primary_text="The emergency bridge repairs concluded in April 2024.",
+        ocr_res=_make_ocr("Public school funding rose significantly in March 2020."),
     )
-    assert geo_only is not None
-    assert geo_only.mismatch_suspected is True
-    assert geo_only.similarity_score == 0.18
+    assert result is None
 
 
-def test_cross_modal_rewards_aligned_content_and_preserves_merge_contract() -> None:
+def test_cross_modal_confidence_varies_with_ocr_and_weak_mismatches_do_not_score() -> None:
+    text = "Karachi commuter rail bridge reopened on April 12, 2024."
+    overlay = "Karachi commuter rail bridge reopened on April 12, 2020."
+    strong_ocr = _make_ocr(overlay, confidence=0.90)
+    weak_ocr = _make_ocr(overlay, confidence=0.35)
+    strong = compute_cross_modal_consistency(primary_text=text, ocr_res=strong_ocr)
+    weak = compute_cross_modal_consistency(primary_text=text, ocr_res=weak_ocr)
+    assert strong is not None and weak is not None
+    assert strong.mismatch_suspected is True and weak.mismatch_suspected is True
+    assert strong.similarity_score is not None and strong.similarity_score == weak.similarity_score
+    mismatch_strength = 1.0 - strong.similarity_score
+    assert strong.confidence == pytest.approx(0.90 * mismatch_strength, abs=0.0001)
+    assert weak.confidence == pytest.approx(0.35 * mismatch_strength, abs=0.0001)
+    assert strong.status == ModuleStatus.SUCCESS
+    assert weak.status == ModuleStatus.LOW_CONFIDENCE
+
+    fusion = FusionService()
+    nlp = make_nlp_result(risk_score=0.25)
+    strong_score = fusion.fuse(nlp=nlp, ocr=strong_ocr, cross_modal=strong).overall_risk_score
+    assert strong_score is not None and strong_score > 0.25
+    weak_result = fusion.fuse(nlp=nlp, ocr=weak_ocr, cross_modal=weak)
+    assert weak_result.overall_risk_score == 0.25
+    assert weak_result.assessment_label == "needs_verification"
+
+
+def test_cross_modal_alignment_is_context_and_verification_preserves_fusion_score() -> None:
     aligned = compute_cross_modal_consistency(
         primary_text="Severe storm floods roads across Karachi port district on Friday.",
         ocr_res=_make_ocr("Karachi port district roads flooded after severe storm on Friday."),
-        geo_res=_make_geo(conflict=False),
         sentence_embedder=_StubEmbedder([[0.9, 0.1], [0.88, 0.12]]),
     )
     assert aligned is not None
     assert aligned.mismatch_suspected is False
     assert aligned.similarity_score is not None and aligned.similarity_score >= 0.70
+    aligned_result = FusionService().fuse(
+        nlp=make_nlp_result(risk_score=0.80),
+        cross_modal=aligned,
+    )
+    assert aligned_result.overall_risk_score == 0.80
+    assert ModalityName.CROSS_MODAL in aligned_result.evaluated_modalities
 
     base = FusionResult(
         status=ModuleStatus.SUCCESS,

@@ -661,18 +661,11 @@ class AnalysisOrchestrator:
         )
         _raise_if_cancelled(cancel_event)
 
-        cross_modal_res = compute_cross_modal_consistency(
-            primary_text=cleaned_text,
-            ocr_res=None,
-            geo_res=geo_res,
-            sentence_embedder=self._sentence_embedder,
-        )
         fusion_res = self._fusion.fuse(
             nlp=nlp_res,
             vision=None,
             ocr=None,
             geolocation=geo_res,
-            cross_modal=cross_modal_res,
             ocr_text_analyzed_by_nlp=False,
         )
         fusion_res = _merge_verification_findings(fusion_res, verification_res)
@@ -897,7 +890,6 @@ class AnalysisOrchestrator:
         cross_modal_res = compute_cross_modal_consistency(
             primary_text=cleaned_caption,
             ocr_res=ocr_res,
-            geo_res=geo_res,
             sentence_embedder=self._sentence_embedder,
         )
         fusion_res = self._fusion.fuse(
@@ -1222,7 +1214,6 @@ class AnalysisOrchestrator:
         cross_modal_res = compute_cross_modal_consistency(
             primary_text=cleaned_caption,
             ocr_res=ocr_res,
-            geo_res=geo_res,
             sentence_embedder=self._sentence_embedder,
         )
         fusion_res = self._fusion.fuse(
@@ -1635,7 +1626,6 @@ class AnalysisOrchestrator:
         url_cross_modal = compute_cross_modal_consistency(
             primary_text=url_primary_text,
             ocr_res=ocr_res,
-            geo_res=geo_res,
             sentence_embedder=self._sentence_embedder,
         )
         fusion_res = self._fusion.fuse(

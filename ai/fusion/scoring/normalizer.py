@@ -173,23 +173,29 @@ def _normalize_ocr_related_signals(
         assert cross_modal is not None
         assert cross_modal.similarity_score is not None
         assert cross_modal.confidence is not None
-        raw_mismatch = max(0.0, min(1.0, 1.0 - float(cross_modal.similarity_score)))
-        calibrated = calibrate_modality_score(
-            raw_mismatch,
-            confidence=cross_modal.confidence,
-            temperature=config.ocr_temperature,
-            shrinkage_gamma=config.confidence_shrinkage_gamma,
+        can_score_mismatch = (
+            cross_modal.mismatch_suspected is True and cross_modal.status == ModuleStatus.SUCCESS
         )
+        calibrated = None
+        if can_score_mismatch:
+            calibrated = calibrate_modality_score(
+                1.0 - cross_modal.similarity_score,
+                confidence=cross_modal.confidence,
+                temperature=config.ocr_temperature,
+                shrinkage_gamma=config.confidence_shrinkage_gamma,
+            )
         signals.append(
             NormalizedModalitySignal(
                 modality=ModalityName.CROSS_MODAL,
                 module_status=cross_modal.status,
-                available_for_scoring=True,
+                available_for_scoring=can_score_mismatch,
                 calibrated_risk_score=calibrated,
-                confidence=round(float(cross_modal.confidence), 4),
+                confidence=cross_modal.confidence,
                 base_weight=config.ocr_weight,
                 rationale=(
                     "1 - cross-modal similarity alignment indicator for image/OCR-text mismatch."
+                    if can_score_mismatch
+                    else "Cross-modal alignment reported as context without contributing to risk."
                 ),
             )
         )
@@ -202,7 +208,7 @@ def _normalize_ocr_related_signals(
                     calibrated_risk_score=None,
                     confidence=None,
                     base_weight=0.0,
-                    rationale="Upstream OCR text feed; cross-modal check scored separately.",
+                    rationale="OCR supplied text for the cross-modal check.",
                 )
             )
         return signals

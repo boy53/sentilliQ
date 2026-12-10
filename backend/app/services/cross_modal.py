@@ -1,4 +1,4 @@
-"""Cross-modal consistency evaluation comparing text claims, OCR overlays, and EXIF GPS."""
+"""Cross-modal consistency checks for submitted text and OCR overlays."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from shared.contracts.base import LOW_CONFIDENCE_THRESHOLD
 from shared.contracts.common import ModelMetadata
 from shared.contracts.enums import ModuleStatus
 from shared.contracts.fusion import CrossModalConsistency
-from shared.contracts.geolocation import GeolocationResult
 from shared.contracts.ocr import OCRResult
 
 _PREDICTIVE_STATUSES = frozenset({ModuleStatus.SUCCESS, ModuleStatus.LOW_CONFIDENCE})
@@ -29,7 +28,8 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float | None:
     norm_b = math.sqrt(sum(y * y for y in b))
     if norm_a <= 1e-12 or norm_b <= 1e-12:
         return None
-    return max(-1.0, min(1.0, dot / (norm_a * norm_b)))
+    similarity = dot / (norm_a * norm_b)
+    return max(-1.0, min(1.0, similarity)) if math.isfinite(similarity) else None
 
 
 def _status_for_confidence(conf: float) -> ModuleStatus:
@@ -40,50 +40,28 @@ def compute_cross_modal_consistency(
     *,
     primary_text: str | None,
     ocr_res: OCRResult | None,
-    geo_res: GeolocationResult | None,
     sentence_embedder: object | None = None,
 ) -> CrossModalConsistency | None:
-    """Assess semantic, entity, date, and spatial agreement across submitted modalities.
-
-    Returns ``None`` (abstaining cleanly without penalty) unless substantive cross-modal
-    signals exist: either both user/article text and OCR text contain >= 5 alphabetic tokens,
-    or EXIF GPS conflicts with locations extracted from the accompanying text.
-    """
+    """Assess agreement when both submitted text and OCR provide usable content."""
     text_clean = (primary_text or "").strip()
-    has_text = count_alphabetic_tokens(text_clean) >= 5
-    if not has_text:
+    if (
+        count_alphabetic_tokens(text_clean) < 5
+        or ocr_res is None
+        or ocr_res.status not in _PREDICTIVE_STATUSES
+        or ocr_res.confidence is None
+    ):
         return None
 
-    geo_conflict = bool(geo_res is not None and geo_res.coordinate_conflict_detected)
-    ocr_text = ""
-    if ocr_res is not None and ocr_res.status in _PREDICTIVE_STATUSES:
-        ocr_text = ocr_res.cleaned_text.strip()
-    has_ocr = count_alphabetic_tokens(ocr_text) >= 5
-
-    if not has_ocr:
-        if geo_conflict:
-            return CrossModalConsistency(
-                status=ModuleStatus.SUCCESS,
-                similarity_score=0.18,
-                confidence=0.76,
-                mismatch_suspected=True,
-                summary=(
-                    "Cross-modal geolocation mismatch: image EXIF coordinates diverge "
-                    "significantly from places named in the accompanying text."
-                ),
-            )
+    ocr_text = ocr_res.cleaned_text.strip()
+    if count_alphabetic_tokens(ocr_text) < 5:
         return None
 
-    date_conflict = different_event_date(text_clean, ocr_text)
     text_terms = {tok for tok in tokenize_terms(text_clean) if len(tok) >= 3}
     ocr_terms = {tok for tok in tokenize_terms(ocr_text) if len(tok) >= 3}
     min_terms = min(len(text_terms), len(ocr_terms))
-    containment = (len(text_terms & ocr_terms) / float(min_terms)) if min_terms > 0 else 0.0
-
-    text_ents = _extract_event_proper_entities(text_clean)
-    ocr_ents = _extract_event_proper_entities(ocr_text)
-    ents_overlap = _entities_shared(text_clean, ocr_text, text_ents, ocr_ents)
-    disjoint_ents = bool(text_ents and ocr_ents and not ents_overlap)
+    if min_terms < 3:
+        return None
+    containment = len(text_terms & ocr_terms) / min_terms
 
     cos_sim: float | None = None
     embed_meta: ModelMetadata | None = None
@@ -97,67 +75,47 @@ def compute_cross_modal_consistency(
                     if isinstance(vecs, list) and len(vecs) == 2:
                         cos_sim = _cosine_similarity(list(vecs[0]), list(vecs[1]))
                         meta_attr = getattr(sentence_embedder, "model_meta", None)
-                        if isinstance(meta_attr, ModelMetadata):
+                        if cos_sim is not None and isinstance(meta_attr, ModelMetadata):
                             embed_meta = meta_attr
             except Exception:
                 cos_sim = None
 
-    effective_cos = max(0.0, cos_sim) if cos_sim is not None else containment
-
-    if (
-        date_conflict
-        or geo_conflict
-        or (disjoint_ents and effective_cos < 0.28 and containment < 0.12)
-    ):
-        reasons: list[str] = []
-        if date_conflict:
-            reasons.append("conflicting event dates")
-        if geo_conflict:
-            reasons.append("EXIF GPS vs text location divergence")
-        if disjoint_ents and effective_cos < 0.28:
-            reasons.append("disjoint entities and low topical similarity")
-        sim_score = round(max(0.08, min(0.32, 0.50 * effective_cos + 0.12)), 4)
-        conf = 0.78
-        reason_str = "; ".join(reasons or ["factual divergence"])
-        return CrossModalConsistency(
-            status=_status_for_confidence(conf),
-            similarity_score=sim_score,
-            confidence=conf,
-            mismatch_suspected=True,
-            summary=f"Cross-modal mismatch suspected ({reason_str})."[:500],
-            model_meta=embed_meta,
+    alignment = max(containment, cos_sim if cos_sim is not None else 0.0)
+    if containment >= 0.50 and different_event_date(text_clean, ocr_text):
+        similarity = 1.0 - alignment
+        mismatch = True
+        summary = "The text and OCR discuss a similar topic with conflicting event dates."
+    elif containment < 0.12 and alignment < 0.28:
+        text_entities = _extract_event_proper_entities(text_clean)
+        ocr_entities = _extract_event_proper_entities(ocr_text)
+        disjoint_entities = bool(
+            text_entities
+            and ocr_entities
+            and not _entities_shared(text_clean, ocr_text, text_entities, ocr_entities)
         )
-
-    if cos_sim is not None and cos_sim < 0.22 and containment < 0.12:
-        sim_score = round(max(0.12, min(0.35, max(0.0, cos_sim) + 0.08)), 4)
-        conf = 0.68
-        return CrossModalConsistency(
-            status=_status_for_confidence(conf),
-            similarity_score=sim_score,
-            confidence=conf,
-            mismatch_suspected=True,
-            summary=(
-                f"Low semantic alignment between text and visual OCR content "
-                f"(cosine {cos_sim:.2f}, token overlap {containment:.2f})."
-            )[:500],
-            model_meta=embed_meta,
+        if not disjoint_entities and (cos_sim is None or cos_sim >= 0.22):
+            return None
+        similarity = alignment
+        mismatch = True
+        summary = (
+            "The accompanying text and OCR mention different entities and share little wording."
+            if disjoint_entities
+            else "The text and OCR have low semantic similarity and little shared wording."
         )
+    elif (cos_sim is not None and cos_sim >= 0.42) or containment >= 0.35:
+        similarity = alignment
+        mismatch = False
+        summary = "The accompanying text and OCR are topically consistent."
+    else:
+        return None
 
-    if (cos_sim is not None and cos_sim >= 0.42) or containment >= 0.35:
-        raw_align = max(cos_sim if cos_sim is not None else 0.0, containment)
-        sim_score = round(min(0.95, 0.65 + 0.30 * raw_align), 4)
-        conf = 0.74
-        return CrossModalConsistency(
-            status=_status_for_confidence(conf),
-            similarity_score=sim_score,
-            confidence=conf,
-            mismatch_suspected=False,
-            summary=(
-                f"Accompanying text and image OCR content are topically consistent "
-                f"(alignment {sim_score:.2f})."
-            )[:500],
-            model_meta=embed_meta,
-        )
-
-    # Ambiguous middle similarity band: abstain cleanly without penalizing or rewarding.
-    return None
+    strength = 1.0 - similarity if mismatch else similarity
+    confidence = round(ocr_res.confidence * strength, 4)
+    return CrossModalConsistency(
+        status=_status_for_confidence(confidence),
+        similarity_score=round(similarity, 4),
+        confidence=confidence,
+        mismatch_suspected=mismatch,
+        summary=summary,
+        model_meta=embed_meta,
+    )

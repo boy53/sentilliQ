@@ -53,7 +53,7 @@ def _resolve_non_predictive_status(
         )
     return (
         ModuleStatus.MISSING_RESULTS,
-        "No predictive modality outputs were supplied for fusion.",
+        "No modality outputs qualified for a fused indicator score.",
     )
 
 
@@ -119,7 +119,7 @@ def assemble_fusion_result(
     evaluated_modalities: list[ModalityName] = []
     unavailable_modalities: list[ModalityName] = []
     for item in contributions:
-        if item.included_in_score:
+        if item.module_status in {ModuleStatus.SUCCESS, ModuleStatus.LOW_CONFIDENCE}:
             evaluated_modalities.append(item.modality)
         else:
             unavailable_modalities.append(item.modality)

@@ -2247,7 +2247,7 @@ def _effective_citation_host(raw_url: str) -> str | None:
     return host
 
 
-def _has_decisive_citations(claim: str, passages: Sequence[EvidencePassage]) -> bool:
+def has_decisive_citations(claim: str, passages: Sequence[EvidencePassage]) -> bool:
     """Require a closely matched published rating or two distinct, well-matched documents."""
     claim_terms = set(tokenize_terms(claim))
     sources: list[tuple[str, str, set[str], float]] = []
@@ -2282,56 +2282,6 @@ def _has_decisive_citations(claim: str, passages: Sequence[EvidencePassage]) -> 
             continue
         sources.append((host, publisher, passage_terms, float(passage.relevance_score)))
     return len(sources) >= 2 and max((rel for _, _, _, rel in sources), default=0.0) >= 0.60
-
-
-def compute_calibrated_verification_confidence(
-    claims: Sequence[ClaimVerificationItem],
-    passages: Sequence[EvidencePassage],
-    overall_verdict: EvidenceVerdict,
-) -> float | None:
-    """Compute empirically bounded confidence for decisive/contested verification verdicts.
-
-    Returns ``None`` for ``unverified`` outcomes so uncertain or insufficient-evidence
-    investigations never display fabricated probability scores.
-    """
-    if overall_verdict == "unverified" or not passages:
-        return None
-    if overall_verdict == "contested":
-        sup_rels = [p.relevance_score for p in passages if p.stance == "corroborating"]
-        con_rels = [p.relevance_score for p in passages if p.stance == "contradicting"]
-        if not sup_rels or not con_rels:
-            return 0.45
-        strength = 0.5 * (max(sup_rels) + max(con_rels))
-        return round(min(0.58, max(0.40, 0.35 + 0.25 * strength)), 4)
-
-    target_stance: NewsStanceHint = (
-        "contradicting" if overall_verdict == "refuted" else "corroborating"
-    )
-    confirming = [p for p in passages if p.stance == target_stance and p.relevance_score >= 0.42]
-    if not confirming:
-        return None
-
-    distinct_hosts = {
-        h
-        for p in confirming
-        if p.url and (h := _effective_citation_host(p.url)) and h != "news.google.com"
-    }
-    max_rel = max(p.relevance_score for p in confirming)
-    has_fc = any(p.source_type == "fact_check" and p.relevance_score >= 0.60 for p in confirming)
-
-    # Calibrated around empirical decisive precision (~0.89 on clean multi-source corroboration)
-    logit = (
-        1.55
-        + 0.32 * min(3, max(0, len(distinct_hosts) - 1))
-        + 0.45 * (max_rel - 0.65)
-        + (0.55 if has_fc else 0.0)
-        - (0.65 if overall_verdict == "partially_supported" else 0.0)
-    )
-    prob = 1.0 / (1.0 + math.exp(-max(-6.0, min(6.0, logit))))
-    if claims and overall_verdict == "partially_supported":
-        supported_frac = sum(1 for c in claims if c.status == "supported") / max(1, len(claims))
-        prob = min(prob, 0.62 + 0.22 * supported_frac)
-    return round(min(0.94, max(0.58, prob)), 4)
 
 
 def build_event_clusters(
@@ -2451,10 +2401,10 @@ def evaluate_claims_and_synthesize(
         if con and sup:
             c_status: ClaimVerificationStatus = "contested"
             contested_count += 1
-        elif enable_decisive_verdicts and _has_decisive_citations(claim_text, con):
+        elif enable_decisive_verdicts and has_decisive_citations(claim_text, con):
             c_status = "refuted"
             refuted_count += 1
-        elif enable_decisive_verdicts and _has_decisive_citations(claim_text, sup):
+        elif enable_decisive_verdicts and has_decisive_citations(claim_text, sup):
             c_status = "supported"
             supported_count += 1
         else:
@@ -2534,7 +2484,7 @@ def evaluate_claims_and_synthesize(
     cluster_ids = {p.event_cluster for p in passages if p.event_cluster is not None}
 
     lead_refs = ", ".join(f"[{p.id}]" for p in passages[:3])
-    providers = ", ".join(dict.fromkeys((p.publisher or p.provider) for p in passages[:4]))
+    providers = ", ".join(dict.fromkeys((p.publisher or p.provider)[:80] for p in passages[:4]))
     if event_clusters:
         total_clustered_sources = sum(cluster.source_count for cluster in event_clusters)
         event_note = (
@@ -2549,35 +2499,69 @@ def evaluate_claims_and_synthesize(
     lead_note = (
         f"Top match [{top_p.id}] ({top_p.publisher or top_p.provider}"
         + (f", rated '{top_p.rating}'" if top_p.rating else f", stance: {top_p.stance}")
-        + f"): {top_p.title}"
+        + f"): {top_p.title[:160]}"
     )
 
+    quote_stances: tuple[NewsStanceHint, ...]
     if overall == "refuted":
-        verdict_phrase = "Retrieved sources refute or contradict the primary claim(s)"
-        anchor_passage = next((p for p in passages if p.stance == "contradicting"), top_p)
+        verdict_phrase = f"Retrieved sources refute {refuted_count} of {len(claim_items)} claims."
+        quote_stances = ("contradicting",)
     elif overall == "contested":
-        verdict_phrase = "Retrieved sources present conflicting evidence across claims"
-        anchor_passage = top_p
-    elif overall == "supported":
-        verdict_phrase = "Retrieved sources corroborate the extracted claim(s)"
-        anchor_passage = next((p for p in passages if p.stance == "corroborating"), top_p)
-    elif overall == "partially_supported":
-        verdict_phrase = "Retrieved sources corroborate at least one extracted claim"
-        anchor_passage = next((p for p in passages if p.stance == "corroborating"), top_p)
+        verdict_phrase = (
+            f"Retrieved sources disagree on {contested_count} of {len(claim_items)} claims."
+            if contested_count
+            else f"Retrieved sources support {supported_count} claim(s) and refute "
+            f"{refuted_count} other claim(s)."
+        )
+        quote_stances = ("corroborating", "contradicting")
+    elif overall in {"supported", "partially_supported"}:
+        verdict_phrase = (
+            f"Retrieved sources support {supported_count} of {len(claim_items)} claims."
+        )
+        quote_stances = ("corroborating",)
     else:
-        verdict_phrase = "Retrieved sources provide background context without direct confirmation"
-        anchor_passage = top_p
+        verdict_phrase = "Retrieved material did not establish a verdict on any extracted claim."
+        quote_stances = ()
 
-    best_sent = _select_best_evidence_sentence(claims[0][0], anchor_passage.snippet)
-    evidence_quote = (
-        f" Key evidence [{anchor_passage.id}] "
-        f'({anchor_passage.publisher or anchor_passage.provider}): "{best_sent}"'
-        if best_sent
-        else ""
+    anchors: list[EvidencePassage] = []
+    contested_index = next(
+        (index for index, claim in enumerate(claim_items) if claim.status == "contested"),
+        None,
     )
+    for stance in quote_stances:
+        claim_status = "supported" if stance == "corroborating" else "refuted"
+        anchor = max(
+            (
+                p
+                for p in passages
+                if p.stance == stance
+                and p.relevance_score >= 0.32
+                and p.matched_claim_index is not None
+                and p.matched_claim_index < len(claim_items)
+                and (contested_index is None or p.matched_claim_index == contested_index)
+                and claim_items[p.matched_claim_index].status in {claim_status, "contested"}
+            ),
+            key=lambda p: p.relevance_score,
+            default=None,
+        )
+        if anchor is not None:
+            anchors.append(anchor)
+    if not quote_stances:
+        anchors.append(top_p)
+
+    evidence_quotes: list[str] = []
+    for anchor in anchors:
+        claim_index = anchor.matched_claim_index
+        if claim_index is None or claim_index >= len(claims):
+            continue
+        best_sent = _select_best_evidence_sentence(claims[claim_index][0], anchor.snippet)
+        if best_sent:
+            evidence_quotes.append(
+                f'Key evidence [{anchor.id}] for claim {claim_index + 1} reads "{best_sent}"'
+            )
 
     summary = (
-        f"{verdict_phrase} across {len(passages)} ranked passage(s) from {providers} "
-        f"({lead_refs}). {lead_note}.{event_note}{evidence_quote}"
-    )[:1500]
+        f"{verdict_phrase} Reviewed {len(passages)} ranked passage(s) from {providers} "
+        f"({lead_refs}). {lead_note}.{event_note} {' '.join(evidence_quotes)}"
+    ).rstrip()[:1500]
     return claim_items, overall, None, summary

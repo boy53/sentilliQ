@@ -15,7 +15,9 @@ from shared.contracts.verification import NewsCoverageArticle, NewsVerificationS
 
 
 class _ReplaySearch(EvidenceVerificationService):
-    def __init__(self, *, adaptive: bool) -> None:
+    def __init__(
+        self, *, adaptive: bool, followup_article: NewsCoverageArticle | None = None
+    ) -> None:
         super().__init__(
             timeout_seconds=30,
             enable_claimbuster=False,
@@ -25,6 +27,7 @@ class _ReplaySearch(EvidenceVerificationService):
             enable_adaptive_news=adaptive,
         )
         self.queries: list[str] = []
+        self.followup_article = followup_article
 
     def _run_news(
         self, news_query: str, *, claim_text: str, exclude_url: str | None = None
@@ -41,6 +44,13 @@ class _ReplaySearch(EvidenceVerificationService):
         if len(self.queries) == 1:
             return NewsVerificationSourceResult(
                 status="available", provider="google_news_rss", query=news_query, articles=[bridge]
+            )
+        if self.followup_article is not None:
+            return NewsVerificationSourceResult(
+                status="available",
+                provider="gdelt",
+                query=news_query,
+                articles=[self.followup_article],
             )
         clinic = NewsCoverageArticle(
             title="Geneva health officials opened a pediatric clinic in Plainpalais",
@@ -83,13 +93,30 @@ def test_adaptive_retrieval_targets_the_uncovered_claim_once() -> None:
     )
 
 
-def test_adaptive_retrieval_stops_when_first_search_covers_the_claim() -> None:
-    service = _ReplaySearch(adaptive=True)
-    service.verify(
-        text="Zurich engineers reopened the downtown bridge after completing inspections.",
-        include_title_as_claim=False,
+def test_adaptive_retrieval_can_turn_one_citation_into_a_supported_verdict() -> None:
+    confirmation = NewsCoverageArticle(
+        title="Engineers reopened Zurich downtown bridge after inspections",
+        description=(
+            "Zurich engineers reopened the downtown bridge to cyclists and pedestrians. "
+            "The public works department published its inspection results on Wednesday."
+        ),
+        source_name="Regional Review",
+        url="https://regional.example/bridge",
     )
-    assert len(service.queries) == 1
+    claim = "Zurich engineers reopened the downtown bridge after completing inspections."
+    baseline = _ReplaySearch(adaptive=False, followup_article=confirmation)
+    service = _ReplaySearch(adaptive=True, followup_article=confirmation)
+    before = baseline.verify(text=claim, include_title_as_claim=False)
+    after = service.verify(text=claim, include_title_as_claim=False)
+
+    assert len(baseline.queries) == 1
+    assert before.overall_verdict == "unverified"
+    assert len(service.queries) == 2
+    assert after.overall_verdict == "supported"
+    assert {p.url for p in after.evidence_passages} == {
+        "https://news.example/bridge",
+        confirmation.url,
+    }
 
 
 def test_typed_and_published_market_figures_match_across_formats() -> None:

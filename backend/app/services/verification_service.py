@@ -29,9 +29,9 @@ from app.services.rag_retrieval import (
     build_search_queries,
     chunk_extract_passages,
     classify_stance,
-    compute_calibrated_verification_confidence,
     evaluate_claims_and_synthesize,
     extract_prioritized_claims,
+    has_decisive_citations,
     normalize_fact_check_rating,
     rerank_evidence_passages,
     tokenize_terms,
@@ -1425,16 +1425,24 @@ class EvidenceVerificationService:
         if result.status == "error" and "DTD/ENTITY" in (result.status_reason or ""):
             return None
 
-        answered = {
-            passage.matched_claim_index
-            for passage in passages
-            if passage.relevance_score >= 0.32
-            and passage.stance in {"corroborating", "contradicting"}
+        first_claims = list(enumerate(claims[:2]))
+        evidence_by_claim = {
+            index: [
+                passage
+                for passage in passages
+                if passage.matched_claim_index == index
+                and passage.relevance_score >= 0.32
+                and passage.stance in {"corroborating", "contradicting"}
+            ]
+            for index, _ in first_claims
         }
+        # Search for claims without relevant evidence before expanding single-source coverage.
+        first_claims.sort(key=lambda item: bool(evidence_by_claim[item[0]]))
         primary_terms = set(tokenize_terms(initial_query))
         shorter_lead: tuple[str, str] | None = None
-        for index, (claim, _) in enumerate(claims[:2]):
-            if index in answered:
+        for index, (claim, _) in first_claims:
+            evidence = evidence_by_claim[index]
+            if len({p.stance for p in evidence}) > 1 or has_decisive_citations(claim, evidence):
                 continue
             targeted, _ = build_search_queries(claim)
             targeted_terms = set(tokenize_terms(targeted))
@@ -1777,20 +1785,12 @@ class EvidenceVerificationService:
             knowledge_res = knowledge_res.model_copy(update={"articles": updated_wiki})
 
         event_clusters = build_event_clusters(prioritized_claims, evidence_passages)
-        claims, overall_verdict, evidence_confidence, grounded_summary = (
-            evaluate_claims_and_synthesize(
-                prioritized_claims,
-                evidence_passages,
-                event_clusters=event_clusters,
-                enable_decisive_verdicts=self._enable_decisive_verdicts,
-            )
+        claims, overall_verdict, _, grounded_summary = evaluate_claims_and_synthesize(
+            prioritized_claims,
+            evidence_passages,
+            event_clusters=event_clusters,
+            enable_decisive_verdicts=self._enable_decisive_verdicts,
         )
-        if evidence_confidence is None:
-            evidence_confidence = compute_calibrated_verification_confidence(
-                claims,
-                evidence_passages,
-                overall_verdict,
-            )
         overall_status, status_reason = self._compute_overall_status(
             fact_check_res=fact_check_res,
             claimbuster_res=claimbuster_res,
@@ -1805,7 +1805,6 @@ class EvidenceVerificationService:
             processing_ms=elapsed_ms,
             cache_hit=False,
             overall_verdict=overall_verdict,
-            evidence_confidence=evidence_confidence,
             grounded_summary=grounded_summary,
             fact_check=fact_check_res,
             claimbuster=claimbuster_res,

@@ -736,6 +736,9 @@ export function AnalysisReportView({
                         "Cross-modal alignment check",
                       )}
                     </Badge>
+                    {finalResult.cross_modal.status === "low_confidence" && (
+                      <Badge variant="warning">Low confidence</Badge>
+                    )}
                   </div>
                   <span className="font-mono tabular-nums text-ink-secondary">
                     {finalResult.cross_modal.similarity_score !== null

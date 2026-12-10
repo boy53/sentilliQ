@@ -404,6 +404,7 @@ def test_verification_service_graceful_missing_keys_toggles_and_mocked_apis() ->
     assert live_res.news_coverage.articles[1].stance_hint == "corroborating"
     assert live_res.news_coverage.articles[2].stance_hint == "contradicting"
     assert live_res.overall_verdict == "contested"
+    assert live_res.evidence_confidence is None
     assert live_res.evidence_passages
     assert live_res.evidence_passages[0].id == "E1"
     assert live_res.grounded_summary is not None
@@ -1503,6 +1504,17 @@ def test_rag_score_bounds_and_precision_guards() -> None:
     )
     assert ver_sup == "supported"
     assert conf_sup is None
+
+    second_claim_passages = [p.model_copy(update={"matched_claim_index": 1}) for p in high_passages]
+    weak_first_claim = high_passages[0].model_copy(update={"id": "E3", "relevance_score": 0.99})
+    _, partial_verdict, _, partial_summary = evaluate_claims_and_synthesize(
+        [("An unrelated allegation about a power outage.", 0.9), (claim, 0.8)],
+        [weak_first_claim, *second_claim_passages],
+    )
+    assert partial_verdict == "partially_supported"
+    assert partial_summary is not None
+    assert "support 1 of 2 claims" in partial_summary
+    assert "Key evidence [E1] for claim 2" in partial_summary
 
     # 2. Related coverage and contradictory evidence preserve their distinct statuses.
     related_only = [
