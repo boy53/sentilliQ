@@ -1,0 +1,46 @@
+{
+  "model_id": "distilroberta-base-credibility-v3-2",
+  "version": "3.2.0",
+  "task": "credibility",
+  "base_model": "distilbert/distilroberta-base",
+  "device": "cpu",
+  "amp_enabled": false,
+  "gradient_accumulation_steps": 1,
+  "label_smoothing": 0.03,
+  "frozen_parameter_tensors": 21,
+  "seed": 42,
+  "started_at": "2026-12-10T19:59:58.798949+00:00",
+  "finished_at": "2026-12-10T21:39:38.492077+00:00",
+  "torch_version": "2.15.0+cpu",
+  "transformers_version": "5.24.1",
+  "split_sizes": {
+    "train": 10000,
+    "valid": 4848,
+    "test": 3413
+  },
+  "train_label_distribution": {
+    "fake": 5099,
+    "reliable": 4901
+  },
+  "leakage_counts": {
+    "train_duplicates_removed": 0,
+    "valid_leakage_removed": 0,
+    "test_leakage_removed": 0
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 0.405517,
+      "valid_accuracy": 0.852517,
+      "valid_macro_f1": 0.845445
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.299106,
+      "valid_accuracy": 0.820338,
+      "valid_macro_f1": 0.819025
+    }
+  ],
+  "best_valid_macro_f1": 0.845445,
+  "refinement": "Balanced 6800-sample top-2-layer continual refinement interpolated at alpha=0.30, calibrated T=1.22"
+}

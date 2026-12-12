@@ -1,0 +1,12 @@
+{
+  "stage": "complete",
+  "pid": 9788,
+  "started_at": "2026-12-11T17:10:28.201827+00:00",
+  "updated_at": "2026-12-11T18:43:13.979838+00:00",
+  "model_id": "distilroberta-base-credibility-v3-3",
+  "registry_changed": false,
+  "baseline_valid_macro_f1": 0.845445,
+  "candidate_valid_macro_f1": 0.805408,
+  "validation_improved": false,
+  "validation_macro_f1_delta": -0.040037
+}

@@ -1,0 +1,45 @@
+{
+  "model_id": "distilroberta-base-credibility-v3-3",
+  "version": "3.3.0",
+  "task": "credibility",
+  "base_model": "model_artifacts/nlp/distilroberta-base-credibility-v3-2",
+  "device": "cpu",
+  "amp_enabled": false,
+  "gradient_accumulation_steps": 1,
+  "label_smoothing": 0.02,
+  "frozen_parameter_tensors": 69,
+  "seed": 42,
+  "started_at": "2026-12-11T17:12:46.902532+00:00",
+  "finished_at": "2026-12-11T18:19:08.144361+00:00",
+  "torch_version": "2.15.0+cpu",
+  "transformers_version": "5.24.1",
+  "split_sizes": {
+    "train": 4896,
+    "valid": 1615,
+    "test": 3413
+  },
+  "train_label_distribution": {
+    "reliable": 2449,
+    "fake": 2447
+  },
+  "leakage_counts": {
+    "train_duplicates_removed": 0,
+    "valid_leakage_removed": 0,
+    "test_leakage_removed": 0
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 0.290994,
+      "valid_accuracy": 0.804954,
+      "valid_macro_f1": 0.804877
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.223978,
+      "valid_accuracy": 0.805573,
+      "valid_macro_f1": 0.805408
+    }
+  ],
+  "best_valid_macro_f1": 0.805408
+}

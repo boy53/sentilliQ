@@ -180,12 +180,21 @@ def train_from_config(
         model.train()
         shuffled = list(train_examples)
         rng.shuffle(shuffled)
+        # Group into megabatches and sort by length so short claims don't pad to article max_length.
+        megabatch_size = config.batch_size * 16
+        epoch_batches: list[list[Any]] = []
+        for mb_start in range(0, len(shuffled), megabatch_size):
+            megabatch = shuffled[mb_start : mb_start + megabatch_size]
+            megabatch.sort(key=lambda ex: len(ex.text))
+            for b_start in range(0, len(megabatch), config.batch_size):
+                epoch_batches.append(megabatch[b_start : b_start + config.batch_size])
+        rng.shuffle(epoch_batches)
+
         total_loss = 0.0
         batches_run = 0
         optimizer.zero_grad()
 
-        for batch_step, start in enumerate(range(0, len(shuffled), config.batch_size), start=1):
-            batch = shuffled[start : start + config.batch_size]
+        for batch_step, batch in enumerate(epoch_batches, start=1):
             batch_texts = [ex.text for ex in batch]
             batch_targets = torch.tensor(
                 [label2id[ex.label] for ex in batch],
@@ -338,7 +347,18 @@ def main() -> None:
         default=None,
         help="Optional cap on training examples for smoke runs.",
     )
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Optional PyTorch intra-op CPU thread count.",
+    )
     args = parser.parse_args()
+
+    if args.threads is not None:
+        import torch
+
+        torch.set_num_threads(max(1, args.threads))
 
     cfg = load_training_config(args.config)
     saved_dir = train_from_config(

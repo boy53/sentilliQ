@@ -1,0 +1,51 @@
+{
+  "model_id": "tinybert-4l-credibility-v3-3",
+  "version": "3.3.0",
+  "task": "credibility",
+  "base_model": "model_artifacts/nlp/tinybert-4l-credibility-v2-2",
+  "device": "cpu",
+  "amp_enabled": false,
+  "gradient_accumulation_steps": 1,
+  "label_smoothing": 0.02,
+  "frozen_parameter_tensors": 0,
+  "seed": 42,
+  "started_at": "2026-12-11T18:51:25.021219+00:00",
+  "finished_at": "2026-12-11T19:24:52.809830+00:00",
+  "torch_version": "2.15.0+cpu",
+  "transformers_version": "5.24.1",
+  "split_sizes": {
+    "train": 4896,
+    "valid": 1615,
+    "test": 3413
+  },
+  "train_label_distribution": {
+    "reliable": 2449,
+    "fake": 2447
+  },
+  "leakage_counts": {
+    "train_duplicates_removed": 0,
+    "valid_leakage_removed": 0,
+    "test_leakage_removed": 0
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 0.309531,
+      "valid_accuracy": 0.799381,
+      "valid_macro_f1": 0.799368
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.254676,
+      "valid_accuracy": 0.802477,
+      "valid_macro_f1": 0.802477
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.231986,
+      "valid_accuracy": 0.803715,
+      "valid_macro_f1": 0.803672
+    }
+  ],
+  "best_valid_macro_f1": 0.803672
+}

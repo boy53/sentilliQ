@@ -37,7 +37,7 @@ class TransformersCrossEncoderReranker:
         expected_sha256: str | None = None,
         device: str = "auto",
         batch_size: int = 16,
-        max_length: int = 256,
+        max_length: int = 320,
     ) -> None:
         self._model_dir = Path(model_dir)
         self._expected_sha256 = expected_sha256
@@ -124,7 +124,7 @@ class TransformersCrossEncoderReranker:
                     queries,
                     passages,
                     padding=True,
-                    truncation=True,
+                    truncation="only_second",
                     max_length=self._max_length,
                     return_tensors="pt",
                 )

@@ -1,17 +1,18 @@
 schema_version: '1.0'
 models:
   nlp_credibility:
-    model_id: tinybert-4l-credibility-v2-2
-    version: 2.2.0
+    model_id: distilroberta-base-credibility-v3-4
+    version: 3.4.0
     task: credibility
     runtime: pytorch
-    path: nlp/tinybert-4l-credibility-v2-2
-    weights_sha256: 054d0ee2078a630e038159a22a58e7d9141992aac68e70dc9718a2fb68adaada
-    base_model: model_artifacts/nlp/tinybert-4l-credibility-v2
+    path: nlp/distilroberta-base-credibility-v3-4
+    weights_sha256: 59eb75d12754312b541d4511423123d2cb66f635afd50e57eae1518638deb109
+    base_model: model_artifacts/nlp/distilroberta-base-credibility-v3-3
     is_baseline: false
     calibrated: true
-    license: Research-only combined corpus (multi-length news + LIAR high-confidence);
-      Apache-2.0 base architecture (TinyBERT_General_4L_312D)
+    license: Research-only combined corpus (LIAR + LIAR2 Apache-2.0 + GonzaloA/fake_news);
+      Apache-2.0 base (distilbert/distilroberta-base)
+    commercial_use_approved: false
   vision_face_detector:
     model_id: yunet-face-detector
     version: 2023mar
@@ -23,28 +24,32 @@ models:
     is_baseline: true
     calibrated: false
     license: MIT (OpenCV Zoo YuNet)
+    commercial_use_approved: false
   vision_deepfake:
-    model_id: vit-deepfake-vs-real-baseline
+    model_id: efficientnet-b0-deepfake-commercial
     version: 1.0.0
     task: deepfake
     runtime: pytorch
-    path: vision/vit_deepfake_baseline
-    weights_sha256: b38e7d3de2be44b224cb4cffe881a0c4b75f7283c5d4a2017fbadd58bd41fdef
-    base_model: dima806/deepfake_vs_real_image_detection
-    is_baseline: true
-    calibrated: false
-    license: Apache-2.0 (per Hugging Face model card)
+    path: vision/effnet_b0_deepfake_commercial
+    weights_sha256: 7598da22c76af11de91c920994abf7002446a01745a49dc8bdcf8a07565a7caa
+    base_model: torchvision/efficientnet_b0
+    is_baseline: false
+    calibrated: true
+    license: BSD-3-Clause (torchvision EfficientNet-B0); MIT (Sowaiba01/Deepfake)
+    commercial_use_approved: true
   vision_manipulation:
-    model_id: dinov2-forensics-guard-tiny
+    model_id: efficientnet-b0-manipulation-commercial
     version: 1.0.0
     task: manipulation
     runtime: pytorch
-    path: vision/dinov2_manipulation_baseline
-    weights_sha256: 68c4b9a7c785df84a1063f8c7fdb75811a524f19912cfc892fab14814f83c6d5
-    base_model: Tamarillo/ai-image-forensics-guard-tiny
-    is_baseline: true
+    path: vision/effnet_b0_manipulation_commercial
+    weights_sha256: bacf07f2c25108957ea0cfc474741ed1718182f6ecf0c78e6d43cff51d31eb49
+    base_model: torchvision/efficientnet_b0
+    is_baseline: false
     calibrated: true
-    license: Apache-2.0 (per Hugging Face model card)
+    license: BSD-3-Clause (torchvision EfficientNet-B0); Apache-2.0 (Tigger-jpeg)
+      + MIT (CIFAKE)
+    commercial_use_approved: true
   verification_nli:
     model_id: nli-deberta-v3-base-mnli-fever-anli
     version: 1.0.0
@@ -92,3 +97,4 @@ models:
     is_baseline: false
     calibrated: false
     license: Apache-2.0 (per Hugging Face model card)
+    commercial_use_approved: false

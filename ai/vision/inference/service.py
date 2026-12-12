@@ -309,11 +309,7 @@ class VisionService:
         if self._manip is None:
             unavailable_roles.append(self.config.manipulation_role)
             manip_pred = ManipulationPrediction(status=ModuleStatus.UNAVAILABLE_MODEL)
-        elif (
-            not is_video
-            and self._manip.card.base_model == "Tamarillo/ai-image-forensics-guard-tiny"
-            and _is_flat_graphic(frames[0].rgb_array)
-        ):
+        elif not is_video and _is_flat_graphic(frames[0].rgb_array):
             warnings.append("Whole-image photo forensics skipped for a flat graphic.")
             manip_pred = ManipulationPrediction(status=ModuleStatus.MISSING_RESULTS)
         else:

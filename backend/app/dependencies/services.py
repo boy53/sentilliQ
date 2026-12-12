@@ -202,7 +202,7 @@ def get_nli_stance_classifier(settings: SettingsDep) -> object | None:
             strong = TransformersNLIStanceClassifier(
                 model_dir=registry.resolve_path(entry),
                 expected_sha256=entry.weights_sha256,
-                max_length=192,
+                max_length=384,
                 batch_size=8,
             )
             fast = TransformersNLIStanceClassifier(
@@ -215,7 +215,7 @@ def get_nli_stance_classifier(settings: SettingsDep) -> object | None:
                 instance = CascadedNLIStanceClassifier(
                     fast_classifier=fast,
                     strong_classifier=strong,
-                    neutral_skip_threshold=0.90,
+                    neutral_skip_threshold=0.95,
                 )
             elif strong.is_available():
                 instance = strong

@@ -1330,6 +1330,15 @@ def _has_topical_overlap(
     substantive = claim_terms - _GENERIC_CORROBORATION_TERMS
     if len(shared) >= 2:
         return True
+    if len(shared) == 1:
+        c_roots = {t[:5] for t in substantive if len(t) >= 5 and t not in shared}
+        p_roots = {
+            t[:5]
+            for t in (passage_terms - _GENERIC_CORROBORATION_TERMS)
+            if len(t) >= 5 and t not in shared
+        }
+        if c_roots & p_roots:
+            return True
     return bool(substantive) and (len(shared) / len(substantive)) >= 0.30
 
 
@@ -1782,6 +1791,34 @@ def _normalize_qa_premise_for_nli(text: str) -> str:
     return f"{prefix} Answer: No, it is not the case."
 
 
+def _has_explicit_negation_cue(claim_text: str, title: str, body_full: str) -> bool:
+    doc_low = body_full.lower()
+    if any(guard in doc_low for guard in _NEGATED_FALSE_GUARDS):
+        return False
+    return (
+        _headline_declares_false(title)
+        or any(cue in doc_low for cue in _REFUTATION_CUES)
+        or _has_antonym_conflict(
+            set(re.findall(r"[a-z]+", claim_text.lower())),
+            set(re.findall(r"[a-z]+", doc_low)),
+        )
+    )
+
+
+def _lift_score_with_nli_confidence(
+    rel_score: float,
+    nli_conf: float,
+    source_type: EvidenceSourceType,
+) -> float:
+    lifted = round(
+        min(0.99, max(rel_score, (0.45 * rel_score) + (0.55 * nli_conf))),
+        4,
+    )
+    if source_type in {"wikipedia", "fact_check"} and nli_conf >= 0.85:
+        lifted = max(lifted, round(min(0.92, 0.90 * nli_conf), 4))
+    return lifted
+
+
 class CrossEncoderRerankerProtocol(Protocol):
     def is_available(self) -> bool: ...
     def score_pairs(self, pairs: Sequence[tuple[str, str]]) -> list[float]: ...
@@ -1946,7 +1983,7 @@ def rerank_evidence_passages(
                 ] = []
                 for row, logit in zip(scored_rows[:top_k], ce_logits, strict=True):
                     ce_prob = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, float(logit)))))
-                    blended = round(min(0.99, (0.50 * row[0]) + (0.50 * ce_prob)), 4)
+                    blended = round(min(0.99, (0.80 * row[0]) + (0.20 * ce_prob)), 4)
                     reranked_head.append((blended, row[1], row[2], row[3], row[4]))
                 scored_rows = reranked_head + scored_rows[top_k:]
                 scored_rows.sort(key=lambda row: row[0], reverse=True)
@@ -2062,15 +2099,9 @@ def rerank_evidence_passages(
                         for pos, nli_score in zip(nli_indices, nli_results, strict=True):
                             rel_score, claim_idx, old_stance, sem_score, cand = selected[pos]
                             body_full = _candidate_text(cand.title, cand.snippet)
-                            doc_low = body_full.lower()
                             claim_text = claims[claim_idx][0]
-                            claim_raw_words = set(re.findall(r"[a-z]+", claim_text.lower()))
-                            doc_raw_words = set(re.findall(r"[a-z]+", doc_low))
-                            negated_false = any(guard in doc_low for guard in _NEGATED_FALSE_GUARDS)
-                            explicit_neg = not negated_false and (
-                                _headline_declares_false(cand.title)
-                                or any(cue in doc_low for cue in _REFUTATION_CUES)
-                                or _has_antonym_conflict(claim_raw_words, doc_raw_words)
+                            explicit_neg = _has_explicit_negation_cue(
+                                claim_text, cand.title, body_full
                             )
                             ent = float(getattr(nli_score, "entailment", 0.0))
                             con = float(getattr(nli_score, "contradiction", 0.0))
@@ -2088,7 +2119,7 @@ def rerank_evidence_passages(
                                     resolved_stance = "contradicting"
                                 elif (
                                     old_stance == "corroborating"
-                                    and ent >= 0.22
+                                    and ent >= 0.28
                                     and ent > (con + 0.15)
                                     and rel_score >= 0.35
                                 ):
@@ -2110,20 +2141,82 @@ def rerank_evidence_passages(
                                 resolved_stance in ("corroborating", "contradicting")
                                 and nli_conf >= 0.75
                             ):
-                                lifted = round(
-                                    min(
-                                        0.99,
-                                        max(rel_score, (0.45 * rel_score) + (0.55 * nli_conf)),
-                                    ),
-                                    4,
+                                rel_score = _lift_score_with_nli_confidence(
+                                    rel_score, nli_conf, cand.source_type
                                 )
-                                if (
-                                    cand.source_type in {"wikipedia", "fact_check"}
-                                    and nli_conf >= 0.85
-                                ):
-                                    lifted = max(lifted, round(min(0.92, 0.90 * nli_conf), 4))
-                                rel_score = lifted
                             selected[pos] = (rel_score, claim_idx, resolved_stance, sem_score, cand)
+
+                        # Retry top sentence with NLI when multi-sentence snippet returns neutral.
+                        sent_retry_pos: list[int] = []
+                        sent_retry_pairs: list[tuple[str, str]] = []
+                        for pos in nli_indices:
+                            rel_score, claim_idx, cur_stance, _sem, cand = selected[pos]
+                            if cur_stance != "related":
+                                continue
+                            snippet_sents = split_candidate_sentences(
+                                cand.snippet, minimum_chars=18, maximum_chars=None
+                            )
+                            if len(snippet_sents) < 2:
+                                continue
+                            claim_text = claims[claim_idx][0]
+                            best_sent = _select_best_evidence_sentence(claim_text, cand.snippet)
+                            if not best_sent:
+                                continue
+                            clean_title = re.sub(r"\s+", " ", cand.title).strip()
+                            if clean_title and clean_title.casefold() not in best_sent.casefold():
+                                focused = f"{clean_title}. {best_sent}"
+                            else:
+                                focused = best_sent
+                            if cand.source_type == "news" and cand.published_at:
+                                pub_date_match = re.match(
+                                    r"(\d{4}-\d{2}-\d{2})", cand.published_at.strip()
+                                )
+                                if pub_date_match is not None:
+                                    focused = f"Published {pub_date_match.group(1)}. {focused}"
+                            sent_retry_pos.append(pos)
+                            sent_retry_pairs.append((focused, claim_text))
+
+                        if sent_retry_pairs:
+                            sent_results = nli_classifier.predict_stance_batch(sent_retry_pairs)
+                            if len(sent_results) == len(sent_retry_pos):
+                                for pos, sent_nli in zip(sent_retry_pos, sent_results, strict=True):
+                                    if sent_nli.stance not in ("corroborating", "contradicting"):
+                                        continue
+                                    sent_conf = float(getattr(sent_nli, "confidence", 0.0))
+                                    if sent_conf < 0.72:
+                                        continue
+                                    rel_score, claim_idx, _old, sem_score, cand = selected[pos]
+                                    body_full = _candidate_text(cand.title, cand.snippet)
+                                    claim_text = claims[claim_idx][0]
+                                    explicit_neg = _has_explicit_negation_cue(
+                                        claim_text, cand.title, body_full
+                                    )
+                                    if sent_nli.stance == "corroborating" and explicit_neg:
+                                        continue
+                                    guarded = apply_factual_stance_guards(
+                                        claim_text,
+                                        body_full,
+                                        title=cand.title,
+                                        stance=sent_nli.stance,
+                                        entailment=float(getattr(sent_nli, "entailment", 0.0)),
+                                        contradiction=float(
+                                            getattr(sent_nli, "contradiction", 0.0)
+                                        ),
+                                        explicit_stance=cand.explicit_stance,
+                                        has_explicit_refute=explicit_neg,
+                                    )
+                                    if guarded in ("corroborating", "contradicting"):
+                                        if sent_conf >= 0.75:
+                                            rel_score = _lift_score_with_nli_confidence(
+                                                rel_score, sent_conf, cand.source_type
+                                            )
+                                        selected[pos] = (
+                                            rel_score,
+                                            claim_idx,
+                                            guarded,
+                                            sem_score,
+                                            cand,
+                                        )
                     selected.sort(key=lambda row: row[0], reverse=True)
         except ModelChecksumError:
             raise
@@ -2255,8 +2348,24 @@ def has_decisive_citations(claim: str, passages: Sequence[EvidencePassage]) -> b
         if passage.relevance_score < 0.42 or not passage.url:
             continue
         host = _effective_citation_host(passage.url)
-        if not host or host == "news.google.com":
+        if not host:
             continue
+        raw_pub = (passage.publisher or "").strip()
+        if host == "news.google.com":
+            if not raw_pub or raw_pub.casefold() in {"google news", "news.google.com"}:
+                continue
+            publisher = " ".join(raw_pub.casefold().split())
+            host_key = f"news.google.com:{publisher}"
+        else:
+            if not raw_pub or raw_pub.casefold() in {
+                "web.archive.org",
+                "archive.today",
+                "archive.is",
+            }:
+                publisher = host.casefold()
+            else:
+                publisher = " ".join(raw_pub.casefold().split())
+            host_key = host
         if passage.source_type == "fact_check" and passage.relevance_score >= 0.55:
             match = re.match(r'Claim checked: "([^"]+)"', passage.snippet)
             if (
@@ -2265,22 +2374,17 @@ def has_decisive_citations(claim: str, passages: Sequence[EvidencePassage]) -> b
                 and _jaccard_similarity(claim_terms, set(tokenize_terms(match[1]))) >= 0.80
             ):
                 return True
-        raw_pub = (passage.publisher or "").strip()
-        if not raw_pub or raw_pub.casefold() in {"web.archive.org", "archive.today", "archive.is"}:
-            publisher = host.casefold()
-        else:
-            publisher = " ".join(raw_pub.casefold().split())
         passage_terms = set(tokenize_terms(passage.snippet))
         if not passage_terms:
             continue
         if any(
-            host == old_host
+            host_key == old_host
             or publisher == old_publisher
             or _jaccard_similarity(passage_terms, old_terms) >= 0.82
             for old_host, old_publisher, old_terms, _ in sources
         ):
             continue
-        sources.append((host, publisher, passage_terms, float(passage.relevance_score)))
+        sources.append((host_key, publisher, passage_terms, float(passage.relevance_score)))
     return len(sources) >= 2 and max((rel for _, _, _, rel in sources), default=0.0) >= 0.60
 
 

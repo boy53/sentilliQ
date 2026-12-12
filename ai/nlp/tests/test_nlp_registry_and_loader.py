@@ -95,3 +95,24 @@ def test_sequence_classifier_loader_validates_card_sha256_and_temperature(
 
     with pytest.raises(NLPModelUnavailableError):
         load_sequence_classifier(tmp_path / "nonexistent_dir")
+
+
+def test_sequence_classifier_long_input_uses_multi_window_pooling(tiny_classifier_factory) -> None:
+    """Inputs exceeding max_length pool logits across windows rather than dropping tail tokens."""
+    model_dir = tiny_classifier_factory()
+    card = NLPModelCard.load(model_dir)
+    short_card = card.model_copy(update={"max_length": 16})
+    short_card.save(model_dir)
+
+    clf = load_sequence_classifier(model_dir)
+    head_only = "Geneva officials confirmed monthly water inspection data."
+    long_with_tail = (
+        f"{head_only} "
+        + "Additional background context across municipal bridges and transit schedules. " * 4
+        + "Confirmed emergency reserves remain verified today."
+    )
+    assert clf.count_tokens(long_with_tail) > 16
+    probs = clf.predict_proba([head_only, long_with_tail])
+    assert len(probs) == 2
+    assert all(abs(sum(row) - 1.0) < 1e-4 for row in probs)
+    assert probs[0] != probs[1]

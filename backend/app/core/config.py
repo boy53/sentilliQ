@@ -144,7 +144,7 @@ class Settings(BaseSettings):
     enable_wikipedia_rag: bool = True
     enable_open_news_rag: bool = True
     enable_nli_stance_verification: bool = True
-    enable_cross_encoder_reranking: bool = False
+    enable_cross_encoder_reranking: bool = True
     enable_bert_sentence_embeddings: bool = True
     sentence_embedding_model_id: str = "sentence-transformers/all-MiniLM-L6-v2"
     verification_cache_ttl_seconds: int = Field(default=600, ge=0, le=86400)

@@ -1811,3 +1811,137 @@ def test_html_snippet_retains_sentence_boundaries() -> None:
 
     cleaned = _clean_html_snippet("<ol><li>Headline one</li><li>Is this a question?</li></ol>")
     assert cleaned == "Headline one. Is this a question?"
+
+
+def test_topical_overlap_morphological_roots_and_named_gnews_citations() -> None:
+    """Morphological root overlap and named Google News publishers support accurate verdicts."""
+    from app.services.rag_retrieval import (
+        RawCandidatePassage,
+        _has_topical_overlap,
+        has_decisive_citations,
+        rerank_evidence_passages,
+    )
+
+    from shared.contracts.verification import EvidencePassage
+
+    assert _has_topical_overlap(
+        "The Earth does not exert gravitational pull and is a flat disc.",
+        "Spacecraft geodesy demonstrates Earth is an oblate spheroid with surface gravity.",
+    )
+
+    claim = "Viral post claims river bridge collapsed on Tuesday."
+    p1 = EvidencePassage(
+        id="E1",
+        source_type="news",
+        provider="Google News",
+        title="Fact Check: River bridge remains open",
+        snippet="Officials confirmed the river bridge did not collapse on Tuesday.",
+        url="https://news.google.com/rss/articles/item-1",
+        publisher="Alt News",
+        relevance_score=0.72,
+        stance="contradicting",
+        matched_claim_index=0,
+    )
+    p2_same_pub = p1.model_copy(
+        update={
+            "id": "E2",
+            "url": "https://news.google.com/rss/articles/item-2",
+            "snippet": "Municipal engineers inspected the river bridge span after rumors.",
+        }
+    )
+    p2_unnamed = p2_same_pub.model_copy(update={"publisher": "Google News"})
+    p2_other_pub = p2_same_pub.model_copy(update={"publisher": "India Today"})
+
+    assert not has_decisive_citations(claim, [p1, p2_same_pub])
+    assert not has_decisive_citations(claim, [p1, p2_unnamed])
+    assert has_decisive_citations(claim, [p1, p2_other_pub])
+
+    class _LowScoreCE:
+        def is_available(self) -> bool:
+            return True
+
+        def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]:
+            return [-3.0 for _ in pairs]
+
+    cands = [
+        RawCandidatePassage(
+            source_type="news",
+            provider="Google News",
+            title="River bridge remains open after inspection",
+            snippet="Officials confirmed the river bridge remained open on Tuesday.",
+            url="https://altnews.example/bridge",
+            publisher="Alt News",
+            published_at=None,
+        ),
+        RawCandidatePassage(
+            source_type="news",
+            provider="Google News",
+            title="Bridge maintenance bulletin",
+            snippet="Routine bridge checks took place earlier this month.",
+            url="https://other.example/bridge",
+            publisher="Other Wire",
+            published_at=None,
+        ),
+    ]
+    baseline = rerank_evidence_passages([(claim, 0.9)], cands)
+    ranked = rerank_evidence_passages(
+        [(claim, 0.9)],
+        cands,
+        cross_encoder_reranker=_LowScoreCE(),
+    )
+    assert ranked[0].relevance_score >= round(0.80 * baseline[0].relevance_score, 4)
+
+
+def test_sentence_level_nli_fallback_recovers_diluted_multisource_stance() -> None:
+    """Multi-sentence passages neutral on full text resolve stance via top-sentence NLI retry."""
+    from dataclasses import dataclass
+
+    from app.services.rag_retrieval import RawCandidatePassage, rerank_evidence_passages
+
+    @dataclass(frozen=True)
+    class _NLIScore:
+        stance: str
+        entailment: float
+        contradiction: float
+        neutral: float
+        confidence: float
+
+    class _SentenceAwareNLI:
+        def __init__(self) -> None:
+            self.calls: list[list[tuple[str, str]]] = []
+
+        def is_available(self) -> bool:
+            return True
+
+        def predict_stance_batch(self, pairs: list[tuple[str, str]]) -> list[_NLIScore]:
+            self.calls.append(list(pairs))
+            out: list[_NLIScore] = []
+            for premise, _hyp in pairs:
+                # Full multi-sentence snippet returns neutral; focused single sentence refutes.
+                if "Background history from 1990" in premise:
+                    out.append(_NLIScore("related", 0.05, 0.10, 0.85, 0.85))
+                elif "did not ban Haldiram" in premise:
+                    out.append(_NLIScore("contradicting", 0.02, 0.91, 0.07, 0.91))
+                else:
+                    out.append(_NLIScore("related", 0.05, 0.05, 0.90, 0.90))
+            return out
+
+    claim = "FDA banned all Haldiram food products nationwide in 2024."
+    cand = RawCandidatePassage(
+        source_type="news",
+        provider="Example Press",
+        title="Haldiram import review update",
+        snippet=(
+            "Background history from 1990 explains routine spice inspections. "
+            "Regional warehouses expanded distribution networks last decade. "
+            "Federal regulators did not ban Haldiram food products nationwide in 2024."
+        ),
+        url="https://example.org/haldiram-update",
+        publisher="Example Press",
+        published_at="2024-06-10T10:00:00Z",
+    )
+    nli = _SentenceAwareNLI()
+    passages = rerank_evidence_passages([(claim, 0.95)], [cand], nli_classifier=nli)
+    assert len(nli.calls) == 2
+    assert len(passages) == 1
+    assert passages[0].stance == "contradicting"

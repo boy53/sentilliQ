@@ -1,0 +1,15 @@
+{
+  "model_id": "distilroberta-base-credibility-v3-4",
+  "split": "valid",
+  "samples": 1315,
+  "best_temperature": 0.98,
+  "nll_before": 0.401893,
+  "nll_after": 0.40185,
+  "ece_before": 0.018974,
+  "ece_after": 0.018093,
+  "selective_coverage_before_0_50": 0.58403,
+  "selective_accuracy_before_0_50": 0.921875,
+  "selective_coverage_after_0_50": 0.588593,
+  "selective_accuracy_after_0_50": 0.922481,
+  "calibrated_at": "2026-12-12T10:39:28.304800+00:00"
+}

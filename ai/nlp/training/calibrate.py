@@ -9,8 +9,7 @@ from typing import Literal
 import numpy as np
 
 from ai.nlp.evaluation.metrics import expected_calibration_error, negative_log_likelihood
-from ai.nlp.models.model_card import NLPModelCard
-from ai.nlp.preprocessing.tokenization import tokenize_batch
+from ai.nlp.models.loader import load_sequence_classifier
 from ai.nlp.training.config import TrainingConfig, load_training_config
 from ai.nlp.training.dataset_loader import load_training_splits
 
@@ -28,11 +27,13 @@ def calibrate_model(
     split: Literal["valid", "test"] = "valid",
 ) -> Path:
     """Fit a scalar temperature on validation logits and update model_card.json."""
-    import torch
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer
-
     resolved_dir = Path(model_dir).resolve()
-    card = NLPModelCard.load(resolved_dir)
+    classifier = load_sequence_classifier(
+        resolved_dir,
+        device=config.device,
+        batch_size=config.eval_batch_size,
+    )
+    card = classifier.card
     splits = load_training_splits(config)
     examples = splits.valid if split == "valid" else splits.test
     if not examples:
@@ -41,27 +42,10 @@ def calibrate_model(
     label2id = {label: idx for idx, label in enumerate(card.labels)}
     y_true = [label2id[ex.label] for ex in examples]
 
-    device = "cuda" if (config.device in ("cuda", "auto") and torch.cuda.is_available()) else "cpu"
-    tokenizer = AutoTokenizer.from_pretrained(str(resolved_dir), local_files_only=True)
-    model = AutoModelForSequenceClassification.from_pretrained(
-        str(resolved_dir),
-        local_files_only=True,
+    all_logits = np.asarray(
+        classifier.predict_logits([ex.text for ex in examples]),
+        dtype=np.float64,
     )
-    model.to(device)
-    model.eval()
-
-    logit_batches: list[np.ndarray] = []
-    with torch.inference_mode():
-        for start in range(0, len(examples), config.eval_batch_size):
-            batch_texts = [ex.text for ex in examples[start : start + config.eval_batch_size]]
-            encoded = tokenize_batch(tokenizer, batch_texts, card.max_length)
-            moved = {
-                key: val.to(device) if hasattr(val, "to") else val for key, val in encoded.items()
-            }
-            logits = model(**moved).logits.detach().cpu().numpy()
-            logit_batches.append(logits)
-
-    all_logits = np.concatenate(logit_batches, axis=0)
     probs_before = _softmax(all_logits)
     nll_before = negative_log_likelihood(y_true, probs_before)
     ece_before = expected_calibration_error(y_true, probs_before)
